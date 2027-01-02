@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   DeleteLocation,
   GetLocationById,
@@ -22,7 +24,7 @@ const STALE = [7];
 
 describe('location use cases in a shared garden', () => {
   let garden: SharedGarden;
-  let publish: jest.Mock;
+  let publish: Mock;
 
   const dependencies = () => ({
     ...garden,
@@ -30,7 +32,7 @@ describe('location use cases in a shared garden', () => {
     accountNameReader: new AccountNameReaderFake().know(garden.owner),
     greenhouseRepository: new GreenhouseRepositoryMock(),
     unitOfWork: new UnitOfWorkMock(),
-    eventBus: { publish, subscribe: jest.fn() }
+    eventBus: { publish, subscribe: vi.fn() }
   });
 
   const read = (
@@ -88,7 +90,7 @@ describe('location use cases in a shared garden', () => {
 
   beforeEach(() => {
     garden = new SharedGarden();
-    publish = jest.fn().mockResolvedValue(undefined);
+    publish = vi.fn().mockResolvedValue(undefined);
   });
 
   it('gives an editor the location with its beds, the permission and the name of the owner', async () => {

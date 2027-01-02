@@ -27,7 +27,7 @@ describe('CheckPlantBookmarkController', () => {
       bookmarkedAt: '2026-10-22T14:30:00.000Z'
     };
     const checkPlantBookmark = {
-      execute: jest.fn().mockResolvedValue(expectedResponse)
+      execute: vi.fn().mockResolvedValue(expectedResponse)
     } as unknown as CheckPlantBookmark;
     const controller = new CheckPlantBookmarkController({ checkPlantBookmark });
     const req = buildRequest({ params: { plantId } });
@@ -45,7 +45,7 @@ describe('CheckPlantBookmarkController', () => {
   it('forwards error to next when use case execution fails', async () => {
     const error = new Error('Database down');
     const checkPlantBookmark = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as CheckPlantBookmark;
     const controller = new CheckPlantBookmarkController({ checkPlantBookmark });
     const req = buildRequest({ params: { plantId } });
@@ -60,7 +60,7 @@ describe('CheckPlantBookmarkController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const checkPlantBookmark = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as CheckPlantBookmark;
     const controller = new CheckPlantBookmarkController({ checkPlantBookmark });
     const req = buildRequest({ params: { plantId } });

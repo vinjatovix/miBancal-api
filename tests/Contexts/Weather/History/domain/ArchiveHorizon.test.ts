@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { ArchiveHorizon } from '../../../../../src/Contexts/Weather/History/domain/index.js';
 import { civilDaysInclusive } from '../../../../../src/Contexts/Weather/shared/domain/index.js';

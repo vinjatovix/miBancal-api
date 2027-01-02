@@ -406,7 +406,7 @@ describe('CompleteReminder', () => {
         const crop = garden.addCrop(bed);
         const reminder = dismissedFor(bed, crop);
         const run = unitOfWork.run.bind(unitOfWork);
-        jest.spyOn(unitOfWork, 'run').mockImplementation((work) => {
+        vi.spyOn(unitOfWork, 'run').mockImplementation((work) => {
           garden.plantInstanceRepository.addToStorage(
             PlantInstanceMother.create({
               id: crop.id,

@@ -39,7 +39,7 @@ describe('GetPlantInstanceById', () => {
 
   it('reads no progress, plant, bed, location or weather without the option', async () => {
     const crop = world.cropIn(world.bed(world.site()), world.plant());
-    const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+    const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
     const result = await useCase.execute(crop.id, world.user);
 
@@ -62,7 +62,7 @@ describe('GetPlantInstanceById', () => {
   });
 
   it('fails as not found before reading any progress', async () => {
-    const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+    const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
     await expect(
       useCase.execute(random.uuid(), world.user, {

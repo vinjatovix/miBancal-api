@@ -1,10 +1,12 @@
+import type { Mock } from 'vitest';
+
 import type {
   PlantAnomalyList,
   PlantAnomalyListReader
 } from '../../../../../src/Contexts/Agro/PlantInstances/application/queries/index.js';
 
 export class PlantAnomalyListReaderMock implements PlantAnomalyListReader {
-  readonly findAnomalyListsByIdsMock = jest.fn();
+  readonly findAnomalyListsByIdsMock: Mock = vi.fn();
   private readonly lists = new Map<string, PlantAnomalyList>();
 
   findAnomalyListsByIds(

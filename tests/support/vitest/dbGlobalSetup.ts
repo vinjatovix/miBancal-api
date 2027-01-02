@@ -1,15 +1,14 @@
 import { config } from 'dotenv';
 import { MongoClient } from 'mongodb';
 
-// Jest loads this file with Node's `require`, which ignores `moduleNameMapper`
-// and cannot follow the `.js` imports of `src/`, so it reads `.env.test`
-// itself. It only checks that the server answers; the tests connect with the
-// full configuration.
+// It reads `.env.test` itself because it runs in the main process, before any
+// setup file. It only checks that the server answers; the tests connect with
+// the full configuration.
 
 const SERVER_SELECTION_TIMEOUT_MS = 2000;
 
 /**
- * `globalSetup` of the `db` Jest project: one ping before any file runs, so a
+ * `globalSetup` of the `db` project: one ping before any file runs, so a
  * stopped database fails the group once instead of once per file.
  */
 export default async function dbGlobalSetup(): Promise<void> {

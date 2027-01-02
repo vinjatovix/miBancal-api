@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocationLayoutGetController } from '../../../../../src/apps/agroApi/controllers/Locations/LocationLayoutGetController.js';
 import { getLocationLayoutRequest } from '../../../../../src/apps/agroApi/controllers/Locations/requestSchemas.js';
@@ -72,7 +72,7 @@ describe('LocationLayoutGetController', () => {
     expect(set).toHaveBeenCalledWith('ETag', '"3"');
     expect(json).toHaveBeenCalledWith(
       expect.objectContaining({
-        location: expect.objectContaining({ id: location.id }),
+        location: expect.objectContaining({ id: location.id }) as unknown,
         placedBeds: [],
         unplacedBeds: [],
         greenhouses: []
@@ -93,9 +93,10 @@ describe('LocationLayoutGetController', () => {
       unplacedBeds: [],
       greenhouses: []
     };
-    jest
-      .spyOn(getLocationLayout, 'execute')
-      .mockResolvedValue({ layout, digest });
+    vi.spyOn(getLocationLayout, 'execute').mockResolvedValue({
+      layout,
+      digest
+    });
     const req = buildRequest({ params: { id: location.id } });
     const response = buildResponse({ user: sessionUser });
 
@@ -110,7 +111,7 @@ describe('LocationLayoutGetController', () => {
 
     expect(set).toHaveBeenCalledWith('ETag', '"7-123"');
     expect(json).toHaveBeenCalledWith(
-      expect.not.objectContaining({ digest: expect.anything() })
+      expect.not.objectContaining({ digest: expect.anything() as unknown })
     );
     expect(json).toHaveBeenCalledWith(
       expect.objectContaining({ placedBeds: [], unplacedBeds: [] })

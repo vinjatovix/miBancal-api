@@ -1,13 +1,15 @@
+import type { Mock } from 'vitest';
+
 import type { HeartbeatDependency } from '../../../../../../src/Contexts/shared/infrastructure/telemetry/index.js';
 
 export type FakeHeartbeatGauge = {
-  start: jest.Mock<void, []>;
-  stop: jest.Mock<void, []>;
-  heartbeat: jest.Mock<void, [HeartbeatDependency]>;
+  start: Mock<() => void>;
+  stop: Mock<() => void>;
+  heartbeat: Mock<(...args: [HeartbeatDependency]) => void>;
 };
 
 export const buildFakeHeartbeatGauge = (): FakeHeartbeatGauge => ({
-  start: jest.fn<void, []>(),
-  stop: jest.fn<void, []>(),
-  heartbeat: jest.fn<void, [HeartbeatDependency]>()
+  start: vi.fn<() => void>(),
+  stop: vi.fn<() => void>(),
+  heartbeat: vi.fn<(...args: [HeartbeatDependency]) => void>()
 });

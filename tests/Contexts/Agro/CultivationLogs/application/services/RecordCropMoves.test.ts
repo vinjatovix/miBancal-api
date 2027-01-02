@@ -43,7 +43,7 @@ describe('RecordCropMoves', () => {
           return Promise.resolve();
         }
       ),
-      subscribe: jest.fn()
+      subscribe: vi.fn()
     };
 
     cropMoveLog = new RecordCropMoves({
@@ -335,7 +335,7 @@ describe('RecordCropMoves', () => {
   });
 
   it('stores and announces all the entries of a move at once', async () => {
-    const createMany = jest.spyOn(entries, 'createMany');
+    const createMany = vi.spyOn(entries, 'createMany');
 
     await cropMoveLog.record(
       report([transplanted(), transplanted({ plantId: TOMATO })])
@@ -350,9 +350,9 @@ describe('RecordCropMoves', () => {
   it('publishes one cultivation-log-entry.recorded for each entry, inside the unit of work', async () => {
     const moved = prickedOut();
     const originalCreateMany = entries.createMany.bind(entries);
-    jest
-      .spyOn(entries, 'createMany')
-      .mockImplementation(unitOfWork.trace('createMany', originalCreateMany));
+    vi.spyOn(entries, 'createMany').mockImplementation(
+      unitOfWork.trace('createMany', originalCreateMany)
+    );
 
     await cropMoveLog.record(report([moved]));
 

@@ -22,15 +22,15 @@ const createHarness = () => {
   const clock = new FakeClock();
   const scheduler = new ManualScheduler();
   const logger = fakeLogger();
-  const exit = jest.fn<void, [number]>();
-  const hasOverdue = jest
-    .fn<Promise<boolean>, [OverdueQuery]>()
+  const exit = vi.fn<(...args: [number]) => void>();
+  const hasOverdue = vi
+    .fn<(...args: [OverdueQuery]) => Promise<boolean>>()
     .mockResolvedValue(true);
   const status: { current: OutboxTailerStatus } = {
     current: { running: true, lastForwardedId: LAST_ID }
   };
-  const discardUnprovenPosition = jest
-    .fn<Promise<void>, []>()
+  const discardUnprovenPosition = vi
+    .fn<() => Promise<void>>()
     .mockResolvedValue(undefined);
   const tailer: OutboxTailer = {
     start: () => Promise.resolve(),

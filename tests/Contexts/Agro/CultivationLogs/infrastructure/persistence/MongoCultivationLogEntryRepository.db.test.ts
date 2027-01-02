@@ -226,7 +226,7 @@ describe('MongoCultivationLogEntryRepository', () => {
     });
 
     it('writes nothing for an empty list', async () => {
-      const insertMany = jest.spyOn(Collection.prototype, 'insertMany');
+      const insertMany = vi.spyOn(Collection.prototype, 'insertMany');
 
       await repository.createMany([]);
 
@@ -1506,7 +1506,7 @@ describe('MongoCultivationLogEntryRepository', () => {
 
     it('gives an empty page without a query for a reach with no place', async () => {
       await storeAll(everyRow());
-      const find = jest.spyOn(Collection.prototype, 'find');
+      const find = vi.spyOn(Collection.prototype, 'find');
 
       expect(await pageFrom({ shared: [] })).toEqual({ entries: [] });
       expect(find).not.toHaveBeenCalled();
@@ -2035,7 +2035,7 @@ describe('MongoCultivationLogEntryRepository', () => {
           )
         )
       ]);
-      const find = jest.spyOn(Collection.prototype, 'find');
+      const find = vi.spyOn(Collection.prototype, 'find');
 
       try {
         const found = await repository.findCropStarts({

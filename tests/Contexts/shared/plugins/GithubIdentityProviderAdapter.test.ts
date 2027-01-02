@@ -1,4 +1,4 @@
-import { jest } from '@jest/globals';
+import { vi, type Mock } from 'vitest';
 
 import { DomainServiceUnavailableException } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import {
@@ -33,11 +33,11 @@ const jsonResponse = (
 
 describe('GithubIdentityProviderAdapter', () => {
   const originalFetch = globalThis.fetch;
-  let fetchMock: jest.Mock<FetchFn>;
+  let fetchMock: Mock<FetchFn>;
   let adapter: GithubIdentityProviderAdapter;
 
   beforeEach(() => {
-    fetchMock = jest.fn<FetchFn>();
+    fetchMock = vi.fn<FetchFn>();
     globalThis.fetch = fetchMock;
     adapter = new GithubIdentityProviderAdapter(SETTINGS);
   });

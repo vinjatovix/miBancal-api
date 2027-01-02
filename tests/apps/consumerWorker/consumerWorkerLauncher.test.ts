@@ -1,3 +1,5 @@
+import type { MockInstance } from 'vitest';
+
 import { CLOSE_LIMIT_MS } from '../../../src/apps/consumerWorker/closeWithin.js';
 import {
   type ConsumerWorkerRunnable,
@@ -11,9 +13,9 @@ import { fakeLogger } from '../../Contexts/shared/infrastructure/mailer/fakeLogg
 import { buildControlledWait } from './__fixtures__/controlledWait.js';
 import { deferred } from './__fixtures__/deferred.js';
 
-jest.mock(
+vi.mock(
   '../../../src/Contexts/shared/infrastructure/telemetry/stopTelemetry.js',
-  () => ({ stopTelemetry: jest.fn(() => Promise.resolve()) })
+  () => ({ stopTelemetry: vi.fn(() => Promise.resolve()) })
 );
 
 const STOPPED_FOR_GOOD =
@@ -21,21 +23,23 @@ const STOPPED_FOR_GOOD =
 const SHUTTING_DOWN = 'Shutting down the consumer worker';
 const START_FAILED = 'Error starting the consumer worker';
 
-const settle = (): Promise<void> => jest.advanceTimersByTimeAsync(0);
+const settle = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0);
+};
 
 const buildHarness = () => {
   const app = {
-    start: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    stop: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+    start: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    stop: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   };
-  const createApp = jest.fn(
+  const createApp = vi.fn(
     (_onDefinitiveStop: OnDefinitiveStop): ConsumerWorkerRunnable => app
   );
   const signalHandlers = new Map<TerminationSignal, () => void>();
-  const exit = jest.fn<void, [number]>();
-  const flush = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const exitOnFatalError = jest
-    .fn<Promise<void>, [string, unknown]>()
+  const exit = vi.fn<(...args: [number]) => void>();
+  const flush = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const exitOnFatalError = vi
+    .fn<(...args: [string, unknown]) => Promise<void>>()
     .mockResolvedValue(undefined);
   const logger = fakeLogger();
   const controlledWait = buildControlledWait();
@@ -74,11 +78,11 @@ describe('consumerWorkerLauncher', () => {
   const failure = createError.test('broker gone');
 
   beforeEach(() => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   describe('after a definitive stop', () => {
@@ -148,9 +152,9 @@ describe('consumerWorkerLauncher', () => {
       stopForGood(failure);
       controlledWait.end();
 
-      await jest.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
       expect(exit).not.toHaveBeenCalled();
-      await jest.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1);
 
       expect(logger.error).toHaveBeenLastCalledWith(
         'Error closing the consumer worker',
@@ -242,7 +246,7 @@ describe('consumerWorkerLauncher', () => {
       await launch();
 
       receive('SIGTERM');
-      await jest.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
 
       expect(logger.error).toHaveBeenCalledWith(
         'Error during consumer worker shutdown',
@@ -272,11 +276,11 @@ describe('consumerWorkerLauncher', () => {
   });
 
   describe('with the wait, the telemetry and the exit of the process', () => {
-    let exitProcess: jest.SpyInstance;
+    let exitProcess: MockInstance;
 
     beforeEach(() => {
-      jest.mocked(stopTelemetry).mockClear();
-      exitProcess = jest
+      vi.mocked(stopTelemetry).mockClear();
+      exitProcess = vi
         .spyOn(process, 'exit')
         .mockImplementation(() => undefined as never);
     });

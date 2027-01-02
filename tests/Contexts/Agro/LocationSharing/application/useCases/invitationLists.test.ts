@@ -101,8 +101,8 @@ describe('invitation lists', () => {
       desk.addEntry('pending');
       const { locationRepository } = desk.garden;
       const anyOwner = [
-        jest.spyOn(locationRepository, 'findActiveOfAnyOwnerById'),
-        jest.spyOn(locationRepository, 'findActiveOfAnyOwnerByIds')
+        vi.spyOn(locationRepository, 'findActiveOfAnyOwnerById'),
+        vi.spyOn(locationRepository, 'findActiveOfAnyOwnerByIds')
       ];
 
       await list();

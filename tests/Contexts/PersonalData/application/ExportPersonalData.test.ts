@@ -1176,9 +1176,10 @@ describe('ExportPersonalData', () => {
           '0193d1a0-0000-7000-8000-000000000002'
         )
       ];
-      jest
-        .spyOn(cultivationLogEntryRepository, 'findAllOwnedBy')
-        .mockResolvedValue([...inOrder].reverse());
+      vi.spyOn(
+        cultivationLogEntryRepository,
+        'findAllOwnedBy'
+      ).mockResolvedValue([...inOrder].reverse());
 
       const { cultivationLogEntries } = await exportFor(userId);
 

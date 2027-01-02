@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { Anomaly } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/Anomaly.js';
 import type { AnomalyPrimitives } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyPrimitives.js';
 import { AnomalyStatus } from '../../../../../src/Contexts/Agro/Anomalies/domain/entities/types/AnomalyStatus.js';
@@ -10,8 +12,8 @@ export class AnomalyRepositoryMock
   extends BaseMongoCrudRepositoryMock<Anomaly, AnomalyPrimitives>
   implements AnomalyRepository
 {
-  protected readonly findBySlugMock = jest.fn();
-  protected readonly findActiveBySlugMock = jest.fn();
+  protected readonly findBySlugMock: Mock = vi.fn();
+  protected readonly findActiveBySlugMock: Mock = vi.fn();
 
   findBySlug(slug: string): Promise<Nullable<Anomaly>> {
     this.findBySlugMock(slug);

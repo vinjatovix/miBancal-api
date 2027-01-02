@@ -99,7 +99,7 @@ describe('ending what a location shares', () => {
 
     it('reads the names of a page once', async () => {
       desk.fillEditors(4);
-      const read = jest.spyOn(desk.accountNameReader, 'usernamesOf');
+      const read = vi.spyOn(desk.accountNameReader, 'usernamesOf');
 
       await list(desk.garden.owner, { page: 1, limit: 2 });
 
@@ -192,12 +192,10 @@ describe('ending what a location shares', () => {
     });
 
     it('does not find an access that ended meanwhile', async () => {
-      jest
-        .spyOn(
-          desk.garden.locationAccessRepository,
-          'deleteByEditorAndLocation'
-        )
-        .mockResolvedValue(null);
+      vi.spyOn(
+        desk.garden.locationAccessRepository,
+        'deleteByEditorAndLocation'
+      ).mockResolvedValue(null);
 
       await expect(leave(desk.garden.editor)).rejects.toThrow(
         DomainNotFoundException

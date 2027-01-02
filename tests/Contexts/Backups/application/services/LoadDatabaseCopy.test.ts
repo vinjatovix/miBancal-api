@@ -15,15 +15,15 @@ const LOADED: LoadedCollection[] = [
 const buildHarness = () => {
   const steps: string[] = [];
   const content = copyContent();
-  const open = jest.fn((_name?: string) => {
+  const open = vi.fn((_name?: string) => {
     steps.push('open');
     return Promise.resolve({ name: NAME, ...content });
   });
-  const assertTargetIsEmpty = jest.fn(() => {
+  const assertTargetIsEmpty = vi.fn(() => {
     steps.push('check target');
     return Promise.resolve();
   });
-  const load = jest.fn(() => {
+  const load = vi.fn(() => {
     steps.push('load');
     return Promise.resolve(LOADED);
   });
@@ -60,7 +60,7 @@ describe('LoadDatabaseCopy', () => {
   it('writes nothing when the copy is not complete', async () => {
     const { service, steps, open, load } = buildHarness();
     open.mockRejectedValue(new IncompleteCopyException('test'));
-    const beforeWrite = jest.fn();
+    const beforeWrite = vi.fn();
 
     await expect(service.execute({ beforeWrite })).rejects.toBeInstanceOf(
       IncompleteCopyException

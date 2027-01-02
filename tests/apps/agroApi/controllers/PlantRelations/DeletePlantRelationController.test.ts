@@ -13,7 +13,7 @@ import {
 
 describe('DeletePlantRelationController', () => {
   it('answers 204 No Content', async () => {
-    const executeSpy = jest.fn().mockResolvedValue(undefined);
+    const executeSpy = vi.fn().mockResolvedValue(undefined);
     const deletePlantRelation = {
       execute: executeSpy
     } as unknown as DeletePlantRelation;
@@ -44,7 +44,7 @@ describe('DeletePlantRelationController', () => {
   it('forwards error to next when use case fails', async () => {
     const error = new Error('Deletion failure');
     const deletePlantRelation = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as DeletePlantRelation;
 
     const controller = new DeletePlantRelationController({
@@ -66,7 +66,7 @@ describe('DeletePlantRelationController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const deletePlantRelation = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as DeletePlantRelation;
 
     const controller = new DeletePlantRelationController({

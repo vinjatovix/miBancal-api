@@ -70,17 +70,17 @@ describe('BrandedId', () => {
     });
 
     it('should generate chronologically sortable IDs over time', () => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       try {
         const firstId = generator.random();
-        jest.advanceTimersByTime(1000);
+        vi.advanceTimersByTime(1000);
         const secondId = generator.random();
 
         const comparison = firstId.localeCompare(secondId);
 
         expect(comparison).toBeLessThan(0);
       } finally {
-        jest.useRealTimers();
+        vi.useRealTimers();
       }
     });
   });

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { LocationLayoutPatchController } from '../../../../../src/apps/agroApi/controllers/Locations/LocationLayoutPatchController.js';
 import { updateLocationLayoutRequest } from '../../../../../src/apps/agroApi/controllers/Locations/requestSchemas.js';

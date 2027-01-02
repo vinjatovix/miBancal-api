@@ -14,7 +14,7 @@ export class GreenhouseRepositoryMock
   extends BaseMongoCrudRepositoryMock<Greenhouse, GreenhousePrimitives>
   implements GreenhouseRepository
 {
-  private readonly listMock = jest.fn();
+  private readonly listMock = vi.fn();
   public canvasStateCalls: Greenhouse[][] = [];
 
   create(greenhouse: Greenhouse): Promise<void> {

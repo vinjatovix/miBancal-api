@@ -92,7 +92,7 @@ describe('ListGardenInputs', () => {
 
   it('serves a repeated public listing from cache without re-querying', async () => {
     repository.addToStorage(GardenInputReadViewMother.base());
-    const findAll = jest.spyOn(repository, 'findAll');
+    const findAll = vi.spyOn(repository, 'findAll');
 
     await useCase.execute(undefined);
     await useCase.execute(undefined);
@@ -102,7 +102,7 @@ describe('ListGardenInputs', () => {
 
   it('re-queries after the catalog generation is bumped', async () => {
     repository.addToStorage(GardenInputReadViewMother.base());
-    const findAll = jest.spyOn(repository, 'findAll');
+    const findAll = vi.spyOn(repository, 'findAll');
 
     await useCase.execute(undefined);
     await cache.bumpGeneration('agro:v1:gardenInputs');

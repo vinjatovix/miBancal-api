@@ -1,5 +1,5 @@
-jest.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
-  loadEnvFile: jest.fn()
+vi.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
+  loadEnvFile: vi.fn()
 }));
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,12 +35,12 @@ describe('runRecoveryCommand', () => {
 
   afterEach(() => {
     process.env = originalEnv;
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   const buildHarness = ({ isInteractive = true } = {}) => {
     const server = fakeServer(['agro', 'agro_restore']);
-    const createClient = jest.fn(
+    const createClient = vi.fn(
       (_target: RecoveryTarget): MongoClient => server.asClient
     );
     const terminal = fakeTerminal([], isInteractive);
@@ -78,7 +78,7 @@ describe('runRecoveryCommand', () => {
         BACKUP_S3_ACCESS_KEY_ID: 'key-id',
         BACKUP_S3_SECRET_ACCESS_KEY: 'key-secret'
       });
-      jest.spyOn(S3CopyStorage.prototype, 'listNames').mockResolvedValue([]);
+      vi.spyOn(S3CopyStorage.prototype, 'listNames').mockResolvedValue([]);
     });
 
     afterEach(() => {

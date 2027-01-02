@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type {
   FamilySummaryReader,
   FamilySummaryView
@@ -5,7 +7,7 @@ import type {
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 
 export class PlantRelationFamilySummaryReaderMock implements FamilySummaryReader {
-  readonly findByIdMock = jest.fn();
+  readonly findByIdMock: Mock = vi.fn();
 
   private readonly storage = new Map<string, FamilySummaryView>();
 

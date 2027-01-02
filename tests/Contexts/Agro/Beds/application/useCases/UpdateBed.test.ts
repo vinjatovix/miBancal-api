@@ -84,8 +84,7 @@ describe('UpdateBed', () => {
   });
 
   it('should return the edited bed even if it is deleted right after the write', async () => {
-    jest
-      .spyOn(repository, 'findActiveOfAnyOwnerById')
+    vi.spyOn(repository, 'findActiveOfAnyOwnerById')
       .mockResolvedValueOnce(
         bedDomainMapper.fromPrimitives(bedDomainMapper.toPrimitives(bed))
       )
@@ -149,11 +148,9 @@ describe('UpdateBed', () => {
   });
 
   it('should throw not found error if updateWithDiff rejects with DomainNotFoundException (concurrent delete)', async () => {
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValueOnce(
-        new DomainNotFoundException(`Bed not found: ${bed.id}`)
-      );
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValueOnce(
+      new DomainNotFoundException(`Bed not found: ${bed.id}`)
+    );
 
     await expect(
       useCase.execute(
@@ -287,9 +284,9 @@ describe('UpdateBed', () => {
           version: bed.version + 1
         })
       );
-      jest
-        .spyOn(repository, 'findActiveOfAnyOwnerById')
-        .mockResolvedValueOnce(readCopy);
+      vi.spyOn(repository, 'findActiveOfAnyOwnerById').mockResolvedValueOnce(
+        readCopy
+      );
 
       await expect(
         useCase.execute({ id: bed.id }, USER, [bed.version])
@@ -301,9 +298,9 @@ describe('UpdateBed', () => {
         bedDomainMapper.toPrimitives(bed)
       );
       repository.clear();
-      jest
-        .spyOn(repository, 'findActiveOfAnyOwnerById')
-        .mockResolvedValueOnce(readCopy);
+      vi.spyOn(repository, 'findActiveOfAnyOwnerById').mockResolvedValueOnce(
+        readCopy
+      );
 
       await expect(
         useCase.execute({ id: bed.id, width: bed.width.value }, USER, [
@@ -406,11 +403,11 @@ describe('UpdateBed', () => {
     const loaded = bedDomainMapper.fromPrimitives(
       bedDomainMapper.toPrimitives(bed)
     );
-    jest
-      .spyOn(repository, 'findActiveOfAnyOwnerById')
-      .mockResolvedValueOnce(loaded);
-    const rename = jest.spyOn(loaded, 'rename');
-    const reshape = jest.spyOn(loaded, 'reshape');
+    vi.spyOn(repository, 'findActiveOfAnyOwnerById').mockResolvedValueOnce(
+      loaded
+    );
+    const rename = vi.spyOn(loaded, 'rename');
+    const reshape = vi.spyOn(loaded, 'reshape');
 
     const { bed: updated } = await useCase.execute(
       { id: bed.id, name: 'Renamed', width: bed.width.value + 10 },
@@ -425,11 +422,9 @@ describe('UpdateBed', () => {
   });
 
   it('should return no bed when the write fails', async () => {
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValueOnce(
-        new DomainStaleVersionException(`Bed was modified: ${bed.id}`)
-      );
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValueOnce(
+      new DomainStaleVersionException(`Bed was modified: ${bed.id}`)
+    );
 
     await expect(
       useCase.execute({ id: bed.id, name: 'Renamed' }, USER, [CURRENT_VERSION])
@@ -467,11 +462,11 @@ describe('UpdateBed', () => {
       const loaded = bedDomainMapper.fromPrimitives(
         bedDomainMapper.toPrimitives(bed)
       );
-      jest
-        .spyOn(repository, 'findActiveOfAnyOwnerById')
-        .mockResolvedValueOnce(loaded);
-      const rename = jest.spyOn(loaded, 'rename');
-      const reshape = jest.spyOn(loaded, 'reshape');
+      vi.spyOn(repository, 'findActiveOfAnyOwnerById').mockResolvedValueOnce(
+        loaded
+      );
+      const rename = vi.spyOn(loaded, 'rename');
+      const reshape = vi.spyOn(loaded, 'reshape');
 
       const { bed: result } = await useCase.execute({ id: bed.id }, USER, [
         bed.version
@@ -711,16 +706,16 @@ describe('UpdateBed', () => {
       const loaded = bedDomainMapper.fromPrimitives(
         bedDomainMapper.toPrimitives(bed)
       );
-      jest
-        .spyOn(repository, 'findActiveOfAnyOwnerById')
-        .mockResolvedValueOnce(loaded);
+      vi.spyOn(repository, 'findActiveOfAnyOwnerById').mockResolvedValueOnce(
+        loaded
+      );
       return loaded;
     };
 
     it('should reclassify with the sent changes and the request time', async () => {
       const loaded = loadSpiedBed();
-      const reclassify = jest.spyOn(loaded, 'reclassify');
-      const rename = jest.spyOn(loaded, 'rename');
+      const reclassify = vi.spyOn(loaded, 'reclassify');
+      const rename = vi.spyOn(loaded, 'rename');
 
       await useCase.execute(
         { id: bed.id, name: 'Renamed', environment: 'indoor', bedType: null },

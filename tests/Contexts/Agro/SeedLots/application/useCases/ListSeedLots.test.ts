@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { ListSeedLots } from '../../../../../../src/Contexts/Agro/SeedLots/application/useCases/ListSeedLots.js';
 import { random } from '../../../../shared/fixtures/random.js';

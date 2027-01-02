@@ -1,4 +1,5 @@
 import { v7 as uuidv7 } from 'uuid';
+import type { Mocked } from 'vitest';
 
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
@@ -61,7 +62,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
   let bedRepository: BedRepositoryMock;
   let plantRepository: PlantRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
-  let logger: jest.Mocked<AppLogger>;
+  let logger: Mocked<AppLogger>;
   let consumer: UpdateRemindersOnWorkLoggedConsumer;
 
   beforeEach(() => {
@@ -71,10 +72,10 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
     reminderRepository = new ReminderRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
     logger = {
-      debug: jest.fn(),
-      info: jest.fn(),
-      warn: jest.fn(),
-      error: jest.fn()
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn()
     };
     bedRepository = new BedRepositoryMock();
     plantRepository = new PlantRepositoryMock();
@@ -311,9 +312,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         'complete',
         reminderRepository.updateWithDiff.bind(reminderRepository)
       );
-      jest
-        .spyOn(reminderRepository, 'updateWithDiff')
-        .mockImplementation(write);
+      vi.spyOn(reminderRepository, 'updateWithDiff').mockImplementation(write);
       const envelope = announced(loggedOnBed('watering'));
 
       await consumer.handle(envelope);

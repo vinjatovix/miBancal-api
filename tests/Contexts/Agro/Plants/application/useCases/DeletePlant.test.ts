@@ -150,11 +150,9 @@ describe('DeletePlant use case', () => {
     const plant = PlantFactory.create();
     repository.addToStorage(plant);
 
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValueOnce(
-        new DomainNotFoundException(`Plant ${plant.id} not found`)
-      );
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValueOnce(
+      new DomainNotFoundException(`Plant ${plant.id} not found`)
+    );
 
     await expect(
       useCase.execute(plant.id, USERNAME, [CURRENT_VERSION])

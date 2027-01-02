@@ -24,7 +24,7 @@ describe('LikePlantController', () => {
 
   it('answers 201 Created with the like item on a first like', async () => {
     const likePlant = {
-      execute: jest.fn().mockResolvedValue({ item: likeItem, status: 201 })
+      execute: vi.fn().mockResolvedValue({ item: likeItem, status: 201 })
     } as unknown as LikePlant;
     const controller = new LikePlantController({ likePlant });
     const req = buildRequest({ params: { plantId } });
@@ -41,7 +41,7 @@ describe('LikePlantController', () => {
 
   it('answers 200 OK with the like item on an idempotent repeat', async () => {
     const likePlant = {
-      execute: jest.fn().mockResolvedValue({ item: likeItem, status: 200 })
+      execute: vi.fn().mockResolvedValue({ item: likeItem, status: 200 })
     } as unknown as LikePlant;
     const controller = new LikePlantController({ likePlant });
     const req = buildRequest({ params: { plantId } });
@@ -59,7 +59,7 @@ describe('LikePlantController', () => {
   it('forwards a use case error to next', async () => {
     const error = new Error('Database down');
     const likePlant = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as LikePlant;
     const controller = new LikePlantController({ likePlant });
     const req = buildRequest({ params: { plantId } });
@@ -73,7 +73,7 @@ describe('LikePlantController', () => {
   });
 
   it('forwards an internal error to next when validation did not run', async () => {
-    const likePlant = { execute: jest.fn() } as unknown as LikePlant;
+    const likePlant = { execute: vi.fn() } as unknown as LikePlant;
     const controller = new LikePlantController({ likePlant });
     const req = buildRequest({ params: { plantId } });
     const { res } = buildResponse({ user });

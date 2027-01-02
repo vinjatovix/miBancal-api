@@ -1,3 +1,5 @@
+import type { Mock, Mocked } from 'vitest';
+
 import {
   type InvitedEmail,
   type InvitedEmailProps
@@ -46,12 +48,14 @@ export class SharingDesk {
     .know(this.garden.editor);
   readonly invitedEmailRepository = new InvitedEmailRepositoryMock();
   readonly invitationQuotaRepository = new InvitationQuotaRepositoryMock();
-  readonly locationInvitationNotifier = { invited: jest.fn() };
-  readonly logger: jest.Mocked<AppLogger> = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+  readonly locationInvitationNotifier: { invited: Mock } = {
+    invited: vi.fn()
+  };
+  readonly logger: Mocked<AppLogger> = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   dependencies() {

@@ -12,9 +12,9 @@ export class LocationRepositoryMock
   extends BaseMongoCrudRepositoryMock<Location, LocationPrimitives>
   implements LocationRepository
 {
-  private readonly findOwnedActiveByIdMock = jest.fn();
-  private readonly findActiveByNameForOwnerMock = jest.fn();
-  private readonly findOwnedByIdsMock = jest.fn();
+  private readonly findOwnedActiveByIdMock = vi.fn();
+  private readonly findActiveByNameForOwnerMock = vi.fn();
+  private readonly findOwnedByIdsMock = vi.fn();
 
   async create(location: Location): Promise<void> {
     await this.save(location);

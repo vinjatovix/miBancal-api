@@ -1,5 +1,5 @@
-jest.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
-  loadEnvFile: jest.fn()
+vi.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
+  loadEnvFile: vi.fn()
 }));
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -87,7 +87,7 @@ describe('recoveryConfig', () => {
     ['RECOVERY_MONGO_URI', PRODUCTION_URI, loadAccountsConfig]
   ])('takes %s from the file of variables', (variable, value, load) => {
     delete process.env[variable];
-    jest.mocked(loadEnvFile).mockImplementationOnce(() => {
+    vi.mocked(loadEnvFile).mockImplementationOnce(() => {
       process.env[variable] = value;
     });
 

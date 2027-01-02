@@ -1,14 +1,7 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  jest
-} from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-jest.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
-  loadEnvFile: jest.fn()
+vi.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
+  loadEnvFile: vi.fn()
 }));
 
 import {

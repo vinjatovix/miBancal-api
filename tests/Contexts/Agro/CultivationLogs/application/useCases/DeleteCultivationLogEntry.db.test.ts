@@ -54,7 +54,7 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -210,12 +210,10 @@ describe('DeleteCultivationLogEntry with stored entries', () => {
       const before = await garden.everythingStored();
       const crops = context.container.resolve('plantInstanceRepository');
       const takeBack = crops.takeBackSowings.bind(crops);
-      jest
-        .spyOn(crops, 'takeBackSowings')
-        .mockImplementation(async (...args) => {
-          await takeBack(...args);
-          throw new ForcedFailure();
-        });
+      vi.spyOn(crops, 'takeBackSowings').mockImplementation(async (...args) => {
+        await takeBack(...args);
+        throw new ForcedFailure();
+      });
 
       await expect(garden.delete(entry)).rejects.toBeInstanceOf(ForcedFailure);
 

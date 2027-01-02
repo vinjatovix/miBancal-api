@@ -1,4 +1,5 @@
 import type { NextFunction } from 'express';
+import type { Mock } from 'vitest';
 
 import { errorHandler } from '../../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import type { BedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
@@ -154,7 +155,7 @@ describe('what sharing a location logs', () => {
       refusal,
       buildRequest(),
       res,
-      jest.fn() as NextFunction
+      vi.fn() as NextFunction
     );
 
     expect(refusal.stack).not.toContain(REFUSED_EMAIL);
@@ -167,7 +168,7 @@ describe('what sharing a location logs', () => {
     const DAY = new Date('2026-12-10T18:20:00.000Z');
     let entries: CultivationLogEntryRepositoryMock;
     let reminders: ReminderRepositoryMock;
-    let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+    let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
     let bedId: BedId;
 
     const answersTo = async (
@@ -181,7 +182,7 @@ describe('what sharing a location logs', () => {
             error as Error,
             buildRequest(),
             res,
-            jest.fn() as NextFunction
+            vi.fn() as NextFunction
           );
         });
         const [answer] = status.mock.calls as [number][];
@@ -204,7 +205,7 @@ describe('what sharing a location logs', () => {
           gardenInputRepository: new GardenInputRepositoryMock(),
           anomalyRepository: new AnomalyRepositoryMock()
         }),
-        eventBus: { publish, subscribe: jest.fn() },
+        eventBus: { publish, subscribe: vi.fn() },
         unitOfWork: desk.unitOfWork,
         clock: () => DAY
       }).execute(
@@ -288,7 +289,9 @@ describe('what sharing a location logs', () => {
     beforeEach(() => {
       entries = new CultivationLogEntryRepositoryMock();
       reminders = new ReminderRepositoryMock();
-      publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+      publish = vi
+        .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+        .mockResolvedValue();
       bedId = desk.garden.addBed(desk.garden.shared).id;
     });
 

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { EntryDeletion } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/interfaces/EntryDeletionFollower.js';
 import { DeleteCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { DeleteCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/DeleteCultivationLogEntryInput.js';
@@ -19,15 +21,15 @@ describe('DeleteCultivationLogEntry', () => {
   let garden: SharedGarden;
   let repository: CultivationLogEntryRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
-  let follow: jest.Mock<Promise<void>, [EntryDeletion]>;
+  let follow: Mock<(...args: [EntryDeletion]) => Promise<void>>;
   let useCase: DeleteCultivationLogEntry;
 
   beforeEach(() => {
     garden = new SharedGarden();
     repository = new CultivationLogEntryRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
-    follow = jest
-      .fn<Promise<void>, [EntryDeletion]>()
+    follow = vi
+      .fn<(...args: [EntryDeletion]) => Promise<void>>()
       .mockResolvedValue(undefined);
     useCase = new DeleteCultivationLogEntry({
       cultivationLogEntryRepository: repository,
@@ -181,7 +183,7 @@ describe('DeleteCultivationLogEntry', () => {
 
   it('answers not found when someone else deletes the entry first', async () => {
     const entry = sharedWorkBy(garden.owner.username);
-    jest.spyOn(repository, 'deleteOwned').mockResolvedValue(false);
+    vi.spyOn(repository, 'deleteOwned').mockResolvedValue(false);
 
     await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
       DomainNotFoundException
@@ -196,7 +198,7 @@ describe('DeleteCultivationLogEntry', () => {
         'delete',
         repository.deleteOwned.bind(repository)
       );
-      jest.spyOn(repository, 'deleteOwned').mockImplementation(deletion);
+      vi.spyOn(repository, 'deleteOwned').mockImplementation(deletion);
       follow.mockImplementation(
         unitOfWork.trace('follow', () => Promise.resolve())
       );
@@ -253,7 +255,7 @@ describe('DeleteCultivationLogEntry', () => {
 
     it('reopens nothing when someone else deletes the entry first', async () => {
       const entry = sharedWorkBy(garden.owner.username);
-      jest.spyOn(repository, 'deleteOwned').mockResolvedValue(false);
+      vi.spyOn(repository, 'deleteOwned').mockResolvedValue(false);
 
       await expect(
         deleteAs(garden.owner, entry.id, REOPEN)
@@ -337,7 +339,7 @@ describe('DeleteCultivationLogEntry', () => {
         'delete',
         repository.deleteOwned.bind(repository)
       );
-      const calls = jest
+      const calls = vi
         .spyOn(repository, 'deleteOwned')
         .mockImplementation(deletion);
       const marks = unitOfWork.trace(
@@ -346,11 +348,11 @@ describe('DeleteCultivationLogEntry', () => {
           garden.plantInstanceRepository
         )
       );
-      const takeBack = jest
+      const takeBack = vi
         .spyOn(garden.plantInstanceRepository, 'takeBackSowings')
         .mockImplementation(marks);
-      const readAgain = jest.spyOn(repository, 'findOwnedById');
-      const raise = jest.spyOn(garden.bedRepository, 'raiseSowingsRevision');
+      const readAgain = vi.spyOn(repository, 'findOwnedById');
+      const raise = vi.spyOn(garden.bedRepository, 'raiseSowingsRevision');
 
       await deleteAs(garden.owner, entry.id);
 
@@ -380,7 +382,7 @@ describe('DeleteCultivationLogEntry', () => {
 
     it('is not found when it is gone on the new read, and changes no crop', async () => {
       const { crops, entry } = sownCrops();
-      jest.spyOn(repository, 'findOwnedById').mockResolvedValue(null);
+      vi.spyOn(repository, 'findOwnedById').mockResolvedValue(null);
 
       await expect(deleteAs(garden.owner, entry.id)).rejects.toBeInstanceOf(
         DomainNotFoundException
@@ -408,7 +410,7 @@ describe('DeleteCultivationLogEntry', () => {
     });
 
     it('is the only deletion that opens a unit of work or touches a crop', async () => {
-      const takeBack = jest.spyOn(
+      const takeBack = vi.spyOn(
         garden.plantInstanceRepository,
         'takeBackSowings'
       );
@@ -421,7 +423,7 @@ describe('DeleteCultivationLogEntry', () => {
   });
 
   it('deletes a planting without touching its crops or the counter of the bed', async () => {
-    const takeBack = jest.spyOn(
+    const takeBack = vi.spyOn(
       garden.plantInstanceRepository,
       'takeBackSowings'
     );

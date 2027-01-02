@@ -1,17 +1,19 @@
+import type { Mock } from 'vitest';
+
 import type { PlantRelation } from '../../../../../src/Contexts/Agro/PlantRelations/domain/entities/PlantRelation.js';
 import type { PlantRelationRepository } from '../../../../../src/Contexts/Agro/PlantRelations/domain/repositories/interfaces/PlantRelationRepository.js';
 import { DomainConflictException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import type { Nullable } from '../../../../../src/shared/domain/types/Nullable.js';
 
 export class PlantRelationRepositoryMock implements PlantRelationRepository {
-  readonly saveMock = jest.fn();
-  readonly findByIdMock = jest.fn();
-  readonly findBySourcePlantMock = jest.fn();
-  readonly findByTargetPlantMock = jest.fn();
-  readonly findBetweenPlantsMock = jest.fn();
-  readonly findForPlantPairMock = jest.fn();
-  readonly findApplicableForTaxaMock = jest.fn();
-  readonly deleteMock = jest.fn();
+  readonly saveMock: Mock = vi.fn();
+  readonly findByIdMock: Mock = vi.fn();
+  readonly findBySourcePlantMock: Mock = vi.fn();
+  readonly findByTargetPlantMock: Mock = vi.fn();
+  readonly findBetweenPlantsMock: Mock = vi.fn();
+  readonly findForPlantPairMock: Mock = vi.fn();
+  readonly findApplicableForTaxaMock: Mock = vi.fn();
+  readonly deleteMock: Mock = vi.fn();
 
   private readonly storage = new Map<string, PlantRelation>();
 

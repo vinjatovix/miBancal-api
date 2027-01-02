@@ -44,12 +44,12 @@ const EXPIRES_AT = new Date('2026-12-30T10:00:00.000Z');
 const PAGINATION = { page: 1, limit: 25, totalPages: 1, totalItems: 1 };
 
 describe('location sharing controllers', () => {
-  const execute = jest.fn();
+  const execute = vi.fn();
   const logger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
   const useCase = { execute } as never;
 
@@ -69,7 +69,7 @@ describe('location sharing controllers', () => {
   };
 
   beforeEach(() => {
-    jest.resetAllMocks();
+    vi.resetAllMocks();
   });
 
   describe('inviting', () => {

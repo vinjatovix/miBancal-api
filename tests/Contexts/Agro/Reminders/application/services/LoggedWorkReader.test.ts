@@ -308,10 +308,7 @@ describe('LoggedWorkReader', () => {
 
     it('reads the crops of the bed only when the bed has a pending reminder', async () => {
       const [named, neighbour] = [cropHere(), cropHere()];
-      const inTheBed = jest.spyOn(
-        plantInstanceRepository,
-        'findActiveByBedIds'
-      );
+      const inTheBed = vi.spyOn(plantInstanceRepository, 'findActiveByBedIds');
 
       expect(idsOf((await readSet([named])).crops)).toEqual([named.id]);
       expect(inTheBed).not.toHaveBeenCalled();
@@ -367,7 +364,7 @@ describe('LoggedWorkReader', () => {
           )
         );
         const reminders = dead.map((crop) => forCrops([named, crop]));
-        const reads = jest.spyOn(plantInstanceRepository, 'findOwnedByIds');
+        const reads = vi.spyOn(plantInstanceRepository, 'findOwnedByIds');
 
         const work = await (target === 'a set'
           ? readSet([named])

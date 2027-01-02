@@ -74,7 +74,7 @@ describe('reopening the stored work of crops that moved', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -117,9 +117,9 @@ describe('reopening the stored work of crops that moved', () => {
   });
 
   it('leaves the original finished when a part cannot be stored', async () => {
-    jest
-      .spyOn(reminderRepository, 'create')
-      .mockRejectedValue(new ForcedFailure());
+    vi.spyOn(reminderRepository, 'create').mockRejectedValue(
+      new ForcedFailure()
+    );
 
     await expect(reopen()).rejects.toBeInstanceOf(ForcedFailure);
 

@@ -14,7 +14,7 @@ export class SeedLotRepositoryMock
   extends BaseMongoCrudRepositoryMock<SeedLot, SeedLotPrimitives>
   implements SeedLotRepository
 {
-  private readonly listOwnedMock = jest.fn();
+  private readonly listOwnedMock = vi.fn();
 
   create(seedLot: SeedLot): Promise<void> {
     if (this.storage.has(seedLot.id)) {

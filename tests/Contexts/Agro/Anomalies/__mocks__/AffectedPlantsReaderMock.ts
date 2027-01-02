@@ -1,7 +1,7 @@
 import type { AffectedPlantsReader } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 
 export class AffectedPlantsReaderMock implements AffectedPlantsReader {
-  private readonly countActiveNamingMock = jest.fn();
+  private readonly countActiveNamingMock = vi.fn();
   private activePlantCount = 0;
 
   countActiveNaming(anomalySlug: string): Promise<number> {

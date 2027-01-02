@@ -1,5 +1,3 @@
-import os from 'node:os';
-
 import { MongoClient } from 'mongodb';
 
 import {
@@ -49,7 +47,7 @@ type OpenResources = {
 // Not `DBClientFactory`: its retries do not listen to the limit of the run, and
 // it logs the errors of the driver as they are.
 const createMongoClient = (uri: string): MongoClient =>
-  new MongoClient(uri, { appName: APP_NAME, runtimeAdapters: { os } });
+  new MongoClient(uri, { appName: APP_NAME });
 
 export class DatabaseBackupApp implements OneShotRunnable {
   private readonly logger: AppLogger;

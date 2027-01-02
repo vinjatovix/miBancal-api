@@ -80,7 +80,7 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -504,12 +504,10 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
 
     it('stores no entry when its event cannot be staged', async () => {
       const bed = await storedBed();
-      jest
-        .spyOn(
-          context.container.resolve<OutboxRepository>('outboxRepository'),
-          'stage'
-        )
-        .mockRejectedValue(new ForcedFailure());
+      vi.spyOn(
+        context.container.resolve<OutboxRepository>('outboxRepository'),
+        'stage'
+      ).mockRejectedValue(new ForcedFailure());
 
       await expect(
         useCase.execute(onBed(bed, 'watering'))

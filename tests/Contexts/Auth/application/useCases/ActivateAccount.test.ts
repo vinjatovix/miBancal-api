@@ -4,13 +4,12 @@ import { OneTimeTokenToolMock } from '../../../shared/__mocks__/OneTimeTokenTool
 import { AuthRepositoryMock } from '../../__mocks__/index.js';
 import { EmailTokenMother } from '../../domain/mothers/EmailTokenMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
-import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (await import('../__fixtures__/recordedLogger.js')).loggerPluginMock()
 );
 
 describe('ActivateAccount', () => {
@@ -53,7 +52,7 @@ describe('ActivateAccount', () => {
     repository.setSearchByEmailTokenResult(
       UserMother.pending({ token: EmailTokenMother.activation({ tokenHash }) })
     );
-    const searchSpy = jest.spyOn(repository, 'searchByEmailToken');
+    const searchSpy = vi.spyOn(repository, 'searchByEmailToken');
 
     await activateAccount.run({ token });
 

@@ -24,9 +24,9 @@ The technical stack is strictly versioned and configured for high-performance, t
 - **Language Specification:** TypeScript v6.0.3 in strict mode (no `any` types allowed).
 - **Web Framework:** Express v5.3.0. Rejected promises from async handlers and middlewares reach the global `errorHandler` natively (no `asyncHandler` wrapper). `req.body` is `undefined` when no body parser ran; `validateRequest` reports it as a `body` error (`400`).
 - **Dependency Injection (DI):** Awilix v14.0.2 and Awilix-Express v11.0.2 (scoped container-per-request).
-- **Database / Persistence:** MongoDB native driver v7.10.0 (binary UUID keys). `MongoClientFactory` passes `runtimeAdapters: { os }`: since v7.6.0 the driver otherwise loads `os` via dynamic `import()`, which fails inside Jest and breaks the connection handshake (upstream bug NODE-7832). Drop the option once a release ships the fix.
+- **Database / Persistence:** MongoDB native driver v7.10.0 (binary UUID keys).
 - **Logging & Diagnostics:** Winston v3.19.0 and OpenTelemetry. Logs go to the console (masked JSON lines with `NODE_ENV=production`, colored lines in development) and, when an OTLP endpoint is set, to Loki through `@opentelemetry/winston-transport`. No log is written to files or to MongoDB (Iteration 45); `winston-mongodb` and `winston-daily-rotate-file` are gone.
-- **Testing Ecosystem:** Jest v30.5.2 (`ts-jest` v29.4.15), Cucumber v13.3.0 (BDD features), Supertest v7.3.2, `pure-openapi-assert` v2.2.0 (OpenAPI contract assertions; strict OpenAPI 3.0.3 `nullable`, `$ref` siblings ignored). Coverage comes from `jest --coverage` (`coverage/lcov.info`, consumed by SonarCloud). ESM-only dependencies (currently `uuid`) are transpiled for Jest via `transformIgnorePatterns` in `jest.config.ts`.
+- **Testing Ecosystem:** Vitest v5.1.2, Cucumber v13.3.0 (BDD features), Supertest v7.3.2, `pure-openapi-assert` v2.2.0 (OpenAPI contract assertions; strict OpenAPI 3.0.3 `nullable`, `$ref` siblings ignored). Coverage comes from `vitest run --coverage` (`coverage/lcov.info`, consumed by SonarCloud).
 - **Boundary Security:** Helmet v9.0.0, Cors v2.8.6, Express-Rate-Limit v8.7.6, BcryptJS v3.0.3, Google-Auth-Library v11.4.0, JSONWebToken v9.0.3.
 - **Utilities:** `uuid` v14.0.3 (UUIDv7 IDs), `js-yaml` v5.6.0 (OpenAPI spec loading), `dotenv` v18.0.10, `env-var` v8.0.0.
 

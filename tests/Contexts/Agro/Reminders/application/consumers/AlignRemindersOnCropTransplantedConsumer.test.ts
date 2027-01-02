@@ -37,10 +37,10 @@ describe('AlignRemindersOnCropTransplantedConsumer', () => {
     randomBedId()
   ];
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let reminders: ReminderRepositoryMock;
@@ -49,18 +49,18 @@ describe('AlignRemindersOnCropTransplantedConsumer', () => {
   let consumer: AlignRemindersOnCropTransplantedConsumer;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     reminders = new ReminderRepositoryMock();
     crops = new PlantInstanceRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
     const processedEventsRepository: ProcessedEventsRepository = {
-      claim: jest.fn().mockResolvedValue(undefined),
-      has: jest.fn().mockResolvedValue(false),
-      count: jest.fn().mockResolvedValue(0),
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      claim: vi.fn().mockResolvedValue(undefined),
+      has: vi.fn().mockResolvedValue(false),
+      count: vi.fn().mockResolvedValue(0),
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
     consumer = new AlignRemindersOnCropTransplantedConsumer({
       processedEventsRepository,

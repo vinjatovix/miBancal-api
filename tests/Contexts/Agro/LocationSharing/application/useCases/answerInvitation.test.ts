@@ -66,16 +66,17 @@ describe('answering an invitation', () => {
       'create access',
       locationAccessRepository.create.bind(locationAccessRepository)
     );
-    jest
-      .spyOn(locationRepository, 'reserveSharingGuard')
-      .mockImplementation(guard);
-    jest
-      .spyOn(locationAccessRepository, 'countByLocation')
-      .mockImplementation(count);
-    jest
-      .spyOn(invitedEmailRepository, 'deleteByIdAndLocation')
-      .mockImplementation(remove);
-    jest.spyOn(locationAccessRepository, 'create').mockImplementation(create);
+    vi.spyOn(locationRepository, 'reserveSharingGuard').mockImplementation(
+      guard
+    );
+    vi.spyOn(locationAccessRepository, 'countByLocation').mockImplementation(
+      count
+    );
+    vi.spyOn(
+      invitedEmailRepository,
+      'deleteByIdAndLocation'
+    ).mockImplementation(remove);
+    vi.spyOn(locationAccessRepository, 'create').mockImplementation(create);
 
     await accept(pendingInvitationId());
 
@@ -124,12 +125,13 @@ describe('answering an invitation', () => {
 
   it('gives no access when the invitation ends before the guard is taken', async () => {
     const invitationId = pendingInvitationId();
-    jest
-      .spyOn(desk.garden.locationRepository, 'reserveSharingGuard')
-      .mockImplementation(async (locationId) => {
-        await desk.invitedEmailRepository.deleteAllByLocation(locationId);
-        return true;
-      });
+    vi.spyOn(
+      desk.garden.locationRepository,
+      'reserveSharingGuard'
+    ).mockImplementation(async (locationId) => {
+      await desk.invitedEmailRepository.deleteAllByLocation(locationId);
+      return true;
+    });
 
     await expect(accept(invitationId)).rejects.toThrow(DomainNotFoundException);
     expect(desk.editorIds()).not.toContain(desk.guest.id);
@@ -137,9 +139,10 @@ describe('answering an invitation', () => {
 
   it('gives no access to a location that was deleted', async () => {
     const invitationId = pendingInvitationId();
-    jest
-      .spyOn(desk.garden.locationRepository, 'reserveSharingGuard')
-      .mockResolvedValue(false);
+    vi.spyOn(
+      desk.garden.locationRepository,
+      'reserveSharingGuard'
+    ).mockResolvedValue(false);
 
     await expect(accept(invitationId)).rejects.toThrow(DomainNotFoundException);
     expect(desk.editorIds()).not.toContain(desk.guest.id);
@@ -159,9 +162,9 @@ describe('answering an invitation', () => {
 
   it('does not find an invitation answered while it was being declined', async () => {
     const invitationId = pendingInvitationId();
-    jest
-      .spyOn(desk.invitedEmailRepository, 'storeDecline')
-      .mockResolvedValue(false);
+    vi.spyOn(desk.invitedEmailRepository, 'storeDecline').mockResolvedValue(
+      false
+    );
 
     await expect(decline(invitationId)).rejects.toThrow(
       DomainNotFoundException

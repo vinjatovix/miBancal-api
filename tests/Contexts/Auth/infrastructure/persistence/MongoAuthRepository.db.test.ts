@@ -54,7 +54,7 @@ const rawUser = (user: User) =>
 const filterSentBy = async (
   read: () => Promise<unknown>
 ): Promise<Filter<RawUserDocument>> => {
-  const findOneSpy = jest.spyOn(Collection.prototype, 'findOne');
+  const findOneSpy = vi.spyOn(Collection.prototype, 'findOne');
 
   try {
     await read();

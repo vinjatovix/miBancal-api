@@ -113,14 +113,14 @@ describe('PlacePlantInstance', () => {
       'raiseBed',
       bedRepository.conditionalIncrementVersion.bind(bedRepository)
     );
-    jest
-      .spyOn(bedRepository, 'conditionalIncrementVersion')
-      .mockImplementation(raiseBed);
+    vi.spyOn(bedRepository, 'conditionalIncrementVersion').mockImplementation(
+      raiseBed
+    );
     const saveCrop = unitOfWork.trace(
       'saveCrop',
       plantInstanceRepository.save.bind(plantInstanceRepository)
     );
-    jest.spyOn(plantInstanceRepository, 'save').mockImplementation(saveCrop);
+    vi.spyOn(plantInstanceRepository, 'save').mockImplementation(saveCrop);
 
     await useCase.execute(
       {
@@ -317,11 +317,12 @@ describe('PlacePlantInstance', () => {
     const plant = PlantFactory.random();
     plantRepository.addToStorage(plant);
 
-    jest
-      .spyOn(bedRepository, 'conditionalIncrementVersion')
-      .mockRejectedValueOnce(
-        new DomainConflictException('Bed was modified concurrently')
-      );
+    vi.spyOn(
+      bedRepository,
+      'conditionalIncrementVersion'
+    ).mockRejectedValueOnce(
+      new DomainConflictException('Bed was modified concurrently')
+    );
 
     const input = {
       id: random.uuid(),
@@ -733,7 +734,7 @@ describe('PlacePlantInstance', () => {
         'follow',
         cropStartLog.follow.bind(cropStartLog)
       );
-      jest.spyOn(cropStartLog, 'follow').mockImplementation((report) => {
+      vi.spyOn(cropStartLog, 'follow').mockImplementation((report) => {
         stored.push(plantInstanceRepository.getStored(input.id)?.id);
         return follow(report);
       });
@@ -831,7 +832,7 @@ describe('PlacePlantInstance', () => {
 
     it('fails with the log', async () => {
       const failure = new DomainConflictException('busy');
-      jest.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
+      vi.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
 
       await expect(useCase.execute(inputFor(true), user)).rejects.toBe(failure);
     });

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   DomainConflictException,
   DomainNotFoundException,
@@ -19,13 +21,13 @@ export abstract class BaseMongoCrudRepositoryMock<
   TEntity extends { id: string; version: number },
   TPrimitives extends { id: string; version: number }
 > {
-  protected readonly saveMock = jest.fn();
-  protected readonly findByIdMock = jest.fn();
-  protected readonly findActiveByIdMock = jest.fn();
-  protected readonly findAllMock = jest.fn();
-  protected readonly existsMock = jest.fn();
-  protected readonly updateMock = jest.fn();
-  protected readonly existenceCountMock = jest.fn();
+  protected readonly saveMock: Mock = vi.fn();
+  protected readonly findByIdMock: Mock = vi.fn();
+  protected readonly findActiveByIdMock: Mock = vi.fn();
+  protected readonly findAllMock: Mock = vi.fn();
+  protected readonly existsMock: Mock = vi.fn();
+  protected readonly updateMock: Mock = vi.fn();
+  protected readonly existenceCountMock: Mock = vi.fn();
   protected readonly readCalls: Record<RepositoryReadMethod, number> = {
     findById: 0,
     findActiveById: 0,
@@ -214,7 +216,7 @@ export abstract class BaseMongoCrudRepositoryMock<
   clear(): void {
     this.storage.clear();
     this.persisted.clear();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     this.failOnSave = false;
     this.resetCallCounters();
   }

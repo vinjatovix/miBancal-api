@@ -54,7 +54,7 @@ describe('a stored handover of a container', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -105,10 +105,14 @@ describe('a stored handover of a container', () => {
     'stores nothing in either account when the %s fails',
     async (name) => {
       const before = await garden.everythingStored();
-      const part = context.container.resolve<Record<string, jest.Func>>(name);
-      jest
-        .spyOn(part, name === 'handoverLog' ? 'record' : 'publish')
-        .mockRejectedValue(new ForcedFailure());
+      const part =
+        context.container.resolve<
+          Record<string, (...args: unknown[]) => unknown>
+        >(name);
+      vi.spyOn(
+        part,
+        name === 'handoverLog' ? 'record' : 'publish'
+      ).mockRejectedValue(new ForcedFailure());
 
       await expect(handOver()).rejects.toBeInstanceOf(ForcedFailure);
 

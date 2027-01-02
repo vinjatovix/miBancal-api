@@ -24,7 +24,7 @@ describe('RemovePlantBookmarkController', () => {
 
   it('answers 204 No Content when plant is removed', async () => {
     const removePlantBookmark = {
-      execute: jest.fn().mockResolvedValue(undefined)
+      execute: vi.fn().mockResolvedValue(undefined)
     } as unknown as RemovePlantBookmark;
     const controller = new RemovePlantBookmarkController({
       removePlantBookmark
@@ -44,7 +44,7 @@ describe('RemovePlantBookmarkController', () => {
   it('forwards error to next when use case execution fails', async () => {
     const error = new Error('Database error');
     const removePlantBookmark = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as RemovePlantBookmark;
     const controller = new RemovePlantBookmarkController({
       removePlantBookmark
@@ -61,7 +61,7 @@ describe('RemovePlantBookmarkController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const removePlantBookmark = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as RemovePlantBookmark;
     const controller = new RemovePlantBookmarkController({
       removePlantBookmark

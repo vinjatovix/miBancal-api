@@ -43,7 +43,7 @@ A later review declared not blocking, a condition to open the application to the
 
 **Next up (order agreed on 2026-12-26, changed on 2026-12-27: Iterations 45n, 94b, 94e and 94c go before 85 and 86, and 94e goes before 94c; and on 2026-12-28: what the owner missed when using the application goes before them too).** Take the first one that is not done.
 
-**Releases (agreed on 2026-12-30, changed on 2027-01-01).** The API 2.4.0 is in production since 2027-01-01, and version 1.5.0 of the front end was merged into `main` the same day, after it. What is still to be confirmed after them is in the entry of each iteration. 2.5.0 starts with Iterations 80b and 80c, which are published together and never one without the other. 80b is merged. 2.5.0 has a migration that only creates two indexes, and the consumer worker is deployed before the API or together with it. Version 1.5.0 of the front end works with it without changes. 1.6.0 follows, and needs the API to have both iterations: until then, completing a watering in the agenda records nothing and plans no other.
+**Releases (agreed on 2026-12-30, changed on 2027-01-01).** The API 2.4.0 is in production since 2027-01-01, and version 1.5.0 of the front end was merged into `main` the same day, after it. What is still to be confirmed after them is in the entry of each iteration. 2.5.0 starts with Iterations 80b and 80c, which are published together and never one without the other. 80b is merged. 2.5.0 has a migration that only creates two indexes, and the consumer worker is deployed before the API or together with it. Version 1.5.0 of the front end works with it without changes. 1.7.0 follows, and needs the API to have both iterations: until then, completing a watering in the agenda records nothing and plans no other.
 
 1. [Iteration 30c](#iteration-30c-keep-the-sessions-in-the-database): only the checks after its release are left.
 2. [Iteration 45n](#iteration-45n-restart-the-consumer-worker-when-its-kafka-consumer-stops-for-good) (the consumer worker restarts by itself when its Kafka consumer stops for good): only one check is left: restart the worker once.
@@ -51,7 +51,7 @@ A later review declared not blocking, a condition to open the application to the
 4. [Iteration 94c](#iteration-94c-hand-over-beds-and-plants-to-a-shared-garden) (hand over beds and plants to a shared garden): released in 2.4.0. What is left is to confirm its message to the front end, and it waits for 94e. It completes the sharing of a location ([94](#iteration-94-share-a-location-with-another-user) and [94b](#iteration-94b-shared-work-log-reminders-and-alerts)), which is announced to users once it and 94e are delivered.
 5. [Iteration 72f](#iteration-72f-more-kinds-of-work) (more kinds of work): released in 2.4.0. What is left is the front-end check with an unknown kind, which is not recorded.
 6. [Iteration 45r](#iteration-45r-alerts-that-work-with-the-api-down-or-with-little-traffic) (alerts that work with the API down or with little traffic): only the watch of the first redeploy of the API, a trial of the outside check with a wrong path and the review of the threshold are left.
-7. [Iteration 80b](#iteration-80b-completing-a-reminder-records-the-work) and [Iteration 80c](#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together) (the agenda and the log tell the same story): both are built, and only their release is left, together in 2.5.0. The consumer worker is deployed before the API or together with it, the migration runs, and the front end follows in 1.6.0.
+7. [Iteration 80b](#iteration-80b-completing-a-reminder-records-the-work) and [Iteration 80c](#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together) (the agenda and the log tell the same story): both are built, and only their release is left, together in 2.5.0. The consumer worker is deployed before the API or together with it, the migration runs, and the front end follows in 1.7.0.
 8. [Iteration 72e](#iteration-72e-harvest-totals) (how much each plant, bed, species and variety gives).
 9. [Iteration 45q](#iteration-45q-latency-targets-that-tell-a-slow-route-from-a-normal-one) (latency targets that tell a slow route from a normal one). It is small and depends on nothing, so it can go earlier.
 10. [Iteration 74b](#iteration-74b-cell-trays), [Iteration 52b](#iteration-52b-several-seeds-in-one-hole-of-an-open-bed) and [Iteration 52c](#iteration-52c-germination-that-counts-what-the-gardener-sees) (sowing in trays and in holes, and a germination percentage that is right).
@@ -647,6 +647,23 @@ Before charging for the application: the free plan of Open-Meteo is only for non
   - Nobody can force push to `develop`.
 - **Dependencies**: Tooling: Faster Test Suite.
 - **Risks**: The deployment does not wait for the CI, so the run on `develop` warns about a problem and does not stop it.
+
+## Tooling: Unit Tests on Vitest and a Faster CI
+
+**Spec Module(s)**: [testing.md](spec/modules/testing.md)
+
+- **Status**: ✅ Delivered (branch `181-vitest`, requested by the maintainer; not a numbered iteration because it changes no product behaviour)
+- **Value delivered**: A pull request waits less for its checks, and the local run takes less time, with the same tests and the same guards.
+- **Problem**: The unit tests were the slowest job of the CI. Splitting them between machines was not possible with Jest, because joining the coverage of its parts gave branches as uncovered that an undivided run covers.
+- **Definition of Done**:
+  - Every unit and database test runs on Vitest, and no dependency or setting of Jest is left.
+  - The CI splits the unit tests and the acceptance tests between machines. The joined coverage of the unit tests is equal to that of an undivided run, and it is the one that SonarCloud reads.
+  - The guards stay: a file that leaves something open, a run that does not end, a real connection in a no-db test and a stopped database still fail with their message.
+  - The required checks keep their names, and `build` fails if any part did not succeed.
+  - The refusal to connect to a hosted database during the tests has its own test.
+  - The MongoDB clients no longer pass the `os` adapter that only Jest needed.
+- **Dependencies**: Tooling: Run the Test Suite Once in CI.
+- **Risks**: Vitest counts lines and branches in another way, so the coverage of before and after cannot be compared figure by figure.
 
 ## Tooling: SonarCloud Issues Cleanup
 
@@ -3197,7 +3214,7 @@ Before charging for the application: the free plan of Open-Meteo is only for non
   - The work is recorded in the bed where the crops were on that day. When they were in several, another day is asked for.
   - When the day is before the last watering in the log, the next one is counted from that last watering.
   - Left out: recording the harvest of a removed crop ([Iteration 72h](#iteration-72h-proposal-unscheduled-record-the-harvest-when-a-crop-is-removed-as-harvested)) and the undo (Iteration 80c).
-- **Release**: in 2.5.0, with the order of [Iteration 80c](#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together), which has a migration. By itself this iteration asks for neither a migration nor an order, because its entries announce no event. Front end 1.6.0 follows: a client that completes with this route needs an API that can also undo.
+- **Release**: in 2.5.0, with the order of [Iteration 80c](#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together), which has a migration. By itself this iteration asks for neither a migration nor an order, because its entries announce no event. Front end 1.7.0 follows: a client that completes with this route needs an API that can also undo.
 - **Dependencies**: Iterations 80 and [72d](#iteration-72d-log-entries-for-a-set-of-crops).
 - **Risks**:
   - An announced entry would complete the watering of next week too, so these entries are not announced.
@@ -3233,7 +3250,7 @@ Before charging for the application: the free plan of Open-Meteo is only for non
 - **Release**: in 2.5.0, never without Iteration 80b.
   - The consumer worker is deployed before the API or together with it, so that it notes which entry closes each reminder. What an earlier worker closes offers nothing to reopen.
   - A migration creates two partial indexes when the API starts. It changes no document, and the worker does not need it.
-  - Version 1.5.0 of the front end works without changes. 1.6.0 follows, and its message covers both iterations.
+  - Version 1.5.0 of the front end works without changes. 1.7.0 follows, and its message covers both iterations.
   - The earlier API ignores the new fields and indexes, so going back loses no data.
 - **Dependencies**: Iteration 80b.
 - **Risks**:

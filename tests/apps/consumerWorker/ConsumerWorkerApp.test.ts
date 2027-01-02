@@ -4,6 +4,7 @@ import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import kafkajs, { type EachBatchPayload } from 'kafkajs';
 import type { MongoClient } from 'mongodb';
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
+import type { Mock } from 'vitest';
 
 import {
   ConsumerWorkerApp,
@@ -28,10 +29,10 @@ import { buildControlledWait } from './__fixtures__/controlledWait.js';
 import { deferred } from './__fixtures__/deferred.js';
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const RETRY_LEVELS = [
@@ -95,7 +96,7 @@ type ErasureOutcome = {
   failedAccounts: number;
 };
 
-type Schedule = { tick: () => void; intervalMs: number; cancel: jest.Mock };
+type Schedule = { tick: () => void; intervalMs: number; cancel: Mock };
 
 const flushPromises = (): Promise<void> =>
   new Promise((resolve) => {
@@ -116,16 +117,19 @@ const buildHarness = () => {
   const kafkaConsumer = {
     events: consumerEvents.events,
     on: consumerEvents.on,
-    connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    subscribe: jest.fn<Promise<void>, [unknown]>().mockResolvedValue(undefined),
-    pause: jest.fn(),
-    seek: jest.fn(),
-    resume: jest.fn(),
-    run: jest
+    connect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    disconnect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    subscribe: vi
+      .fn<(...args: [unknown]) => Promise<void>>()
+      .mockResolvedValue(undefined),
+    pause: vi.fn(),
+    seek: vi.fn(),
+    resume: vi.fn(),
+    run: vi
       .fn<
-        Promise<void>,
-        [{ eachBatch: (payload: EachBatchPayload) => Promise<void> }]
+        (
+          ...args: [{ eachBatch: (payload: EachBatchPayload) => Promise<void> }]
+        ) => Promise<void>
       >()
       .mockImplementation(({ eachBatch }) => {
         eachBatchHandler = eachBatch;
@@ -135,33 +139,37 @@ const buildHarness = () => {
   };
 
   const consumerDispatcher = {
-    dispatch: jest.fn<Promise<void>, [unknown]>().mockResolvedValue(undefined)
+    dispatch: vi
+      .fn<(...args: [unknown]) => Promise<void>>()
+      .mockResolvedValue(undefined)
   };
   const retryRouter = {
-    route: jest
-      .fn<Promise<{ kind: string }>, [unknown]>()
+    route: vi
+      .fn<(...args: [unknown]) => Promise<{ kind: string }>>()
       .mockResolvedValue({ kind: 'republished' })
   };
   const delayGate = {
-    evaluate: jest.fn().mockReturnValue({ kind: 'proceed' })
+    evaluate: vi.fn().mockReturnValue({ kind: 'proceed' })
   };
   const retryContext = {
-    readAttempt: jest.fn().mockReturnValue({ kind: 'fresh', attempt: 0 }),
-    readEnqueuedAt: jest.fn().mockReturnValue(undefined),
-    readFirstFailedAt: jest.fn().mockReturnValue(undefined)
+    readAttempt: vi.fn().mockReturnValue({ kind: 'fresh', attempt: 0 }),
+    readEnqueuedAt: vi.fn().mockReturnValue(undefined),
+    readFirstFailedAt: vi.fn().mockReturnValue(undefined)
   };
   const messagePublisher = {
-    send: jest.fn<Promise<void>, [unknown]>().mockResolvedValue(undefined),
-    ensureTopics: jest
-      .fn<Promise<void>, [string[]]>()
+    send: vi
+      .fn<(...args: [unknown]) => Promise<void>>()
+      .mockResolvedValue(undefined),
+    ensureTopics: vi
+      .fn<(...args: [string[]]) => Promise<void>>()
       .mockResolvedValue(undefined)
   };
   const kafkaRetryProducer = {
-    connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-    disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+    connect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    disconnect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
   };
   const reconciliationSweeps = {
-    run: jest.fn<Promise<SweepOutcome>, []>().mockResolvedValue({
+    run: vi.fn<() => Promise<SweepOutcome>>().mockResolvedValue({
       beds: 0,
       crops: 0,
       locations: 0,
@@ -170,7 +178,7 @@ const buildHarness = () => {
     })
   };
   const eraseDueAccounts = {
-    execute: jest.fn<Promise<ErasureOutcome>, []>().mockResolvedValue({
+    execute: vi.fn<() => Promise<ErasureOutcome>>().mockResolvedValue({
       erasedAccounts: 0,
       deletedRecords: 0,
       keptAccounts: 0,
@@ -178,8 +186,8 @@ const buildHarness = () => {
     })
   };
   const processedEventsRepository = {
-    claimTtlSeconds: jest
-      .fn<Promise<number | undefined>, []>()
+    claimTtlSeconds: vi
+      .fn<() => Promise<number | undefined>>()
       .mockResolvedValue(3024000)
   };
 
@@ -201,36 +209,34 @@ const buildHarness = () => {
     eraseDueAccounts
   };
 
-  const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const db = jest.fn().mockReturnValue({});
+  const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const db = vi.fn().mockReturnValue({});
   const clientEvents = new EventEmitter();
   const client = Object.assign(clientEvents, {
     db,
     close
   }) as unknown as MongoClient;
-  const connect = jest.fn<Promise<MongoClient>, []>().mockResolvedValue(client);
+  const connect = vi.fn<() => Promise<MongoClient>>().mockResolvedValue(client);
 
-  const buildContainer = jest.fn(
+  const buildContainer = vi.fn(
     (_deps: CreateConsumerContainerDeps): ConsumerContainer =>
       ({
-        resolve: jest
-          .fn()
-          .mockImplementation((name: string) => resolveMap[name])
+        resolve: vi.fn().mockImplementation((name: string) => resolveMap[name])
       }) as unknown as ConsumerContainer
   );
 
   const logger = buildLogger();
-  const cancelDelay = jest.fn<void, []>();
-  const scheduleDelay = jest
-    .fn<() => void, [() => void, number]>()
+  const cancelDelay = vi.fn<() => void>();
+  const scheduleDelay = vi
+    .fn<(...args: [() => void, number]) => () => void>()
     .mockReturnValue(cancelDelay);
   const { wait: waitBetweenAttempts, end: endWait } = buildControlledWait();
-  const onDefinitiveStop = jest.fn<void, [unknown]>();
+  const onDefinitiveStop = vi.fn<(...args: [unknown]) => void>();
   const schedules: Schedule[] = [];
-  const scheduleInterval = jest
-    .fn<{ cancel: () => void }, [() => void, number]>()
+  const scheduleInterval = vi
+    .fn<(...args: [() => void, number]) => { cancel: () => void }>()
     .mockImplementation((tick, intervalMs) => {
-      const cancel = jest.fn();
+      const cancel = vi.fn();
       schedules.push({ tick, intervalMs, cancel });
       return { cancel };
     });
@@ -263,8 +269,8 @@ const buildHarness = () => {
   const app = new ConsumerWorkerApp({ ...dependencies, waitBetweenAttempts });
   const appWithDefaultWait = new ConsumerWorkerApp(dependencies);
 
-  const resolveOffset = jest.fn();
-  const heartbeat = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
+  const resolveOffset = vi.fn();
+  const heartbeat = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
   const triggerBatch = (
     messages: BatchMessage[],
@@ -326,7 +332,7 @@ const buildHarness = () => {
 
 const WORKER_STARTED = 'Consumer worker started; listening for domain events';
 
-const firstCallOrder = ({ mock }: Pick<jest.Mock, 'mock'>): number =>
+const firstCallOrder = ({ mock }: Pick<Mock, 'mock'>): number =>
   mock.invocationCallOrder[0] ?? Number.NaN;
 
 const kafkaFailure = (): Error => new kafkajs.KafkaJSError('no broker');

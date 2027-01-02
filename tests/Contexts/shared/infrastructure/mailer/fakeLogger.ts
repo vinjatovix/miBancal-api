@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/index.js';
 
 type LogArguments = [
@@ -6,15 +8,15 @@ type LogArguments = [
   meta?: Record<string, unknown>
 ];
 
-type LogMock = jest.Mock<void, LogArguments>;
+type LogMock = Mock<(...args: LogArguments) => void>;
 
 export type FakeLogger = { [K in keyof AppLogger]: LogMock };
 
 export const fakeLogger = (): FakeLogger => ({
-  debug: jest.fn<void, LogArguments>(),
-  info: jest.fn<void, LogArguments>(),
-  warn: jest.fn<void, LogArguments>(),
-  error: jest.fn<void, LogArguments>()
+  debug: vi.fn<(...args: LogArguments) => void>(),
+  info: vi.fn<(...args: LogArguments) => void>(),
+  warn: vi.fn<(...args: LogArguments) => void>(),
+  error: vi.fn<(...args: LogArguments) => void>()
 });
 
 /** The message of the first call to one log level. */

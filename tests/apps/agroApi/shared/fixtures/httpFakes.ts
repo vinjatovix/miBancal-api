@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import httpStatus from 'http-status';
+import type { Mock } from 'vitest';
 
 import {
   validateRequest,
@@ -14,12 +15,12 @@ type RequestParts = {
 
 export type FakeResponse = {
   res: Response;
-  status: jest.Mock;
-  json: jest.Mock;
-  send: jest.Mock;
-  set: jest.Mock;
-  vary: jest.Mock;
-  end: jest.Mock;
+  status: Mock;
+  json: Mock;
+  send: Mock;
+  set: Mock;
+  vary: Mock;
+  end: Mock;
 };
 
 export const buildRequest = ({
@@ -32,12 +33,12 @@ export const buildRequest = ({
 export const buildResponse = (
   locals: Record<string, unknown> = {}
 ): FakeResponse => {
-  const status = jest.fn();
-  const json = jest.fn();
-  const send = jest.fn();
-  const set = jest.fn();
-  const vary = jest.fn();
-  const end = jest.fn();
+  const status = vi.fn();
+  const json = vi.fn();
+  const send = vi.fn();
+  const set = vi.fn();
+  const vary = vi.fn();
+  const end = vi.fn();
   const res = {
     locals,
     status,
@@ -57,7 +58,7 @@ export const buildResponse = (
   return { res, status, json, send, set, vary, end };
 };
 
-export const buildNext = (): jest.Mock => jest.fn();
+export const buildNext = (): Mock => vi.fn();
 
 /**
  * Runs the real validation step on `req`/`res` and returns the error it
@@ -78,7 +79,7 @@ export const runWithValidation = async (
 };
 
 /** The controller forwarded an internal error (answered as `500`). */
-export const expectInternalErrorPassedTo = (next: jest.Mock): void => {
+export const expectInternalErrorPassedTo = (next: Mock): void => {
   expect(next).toHaveBeenCalledWith(
     expect.objectContaining({ statusCode: httpStatus.INTERNAL_SERVER_ERROR })
   );

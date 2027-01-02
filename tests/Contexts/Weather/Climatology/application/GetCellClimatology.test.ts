@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { InvalidArgumentException } from '../../../../../src/Contexts/shared/domain/errors/index.js';
 import {

@@ -5,7 +5,7 @@ import type {
 
 /** In-memory family summaries, keyed by family id. */
 export class FamilySummaryReaderMock implements FamilySummaryReader {
-  private readonly findSummariesByIdsMock = jest.fn();
+  private readonly findSummariesByIdsMock = vi.fn();
   private readonly summaries = new Map<string, FamilySummaryView>();
 
   findSummariesByIds(

@@ -21,10 +21,8 @@ describe('DeleteLocationController', () => {
     email: 'grower@example.com',
     roles: ['user']
   };
-  const execute = jest.fn<
-    Promise<void>,
-    Parameters<DeleteLocation['execute']>
-  >();
+  const execute =
+    vi.fn<(...args: Parameters<DeleteLocation['execute']>) => Promise<void>>();
   const controller = new DeleteLocationController({
     deleteLocation: { execute } as unknown as DeleteLocation
   });

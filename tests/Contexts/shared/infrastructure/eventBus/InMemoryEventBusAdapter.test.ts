@@ -5,7 +5,7 @@ describe('InMemoryEventBusAdapter', () => {
   it('invokes a subscribed handler when its event is published', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
-    const handler = jest.fn().mockResolvedValue(undefined);
+    const handler = vi.fn().mockResolvedValue(undefined);
     bus.subscribe('plant.watered', handler);
 
     await bus.publish([event]);
@@ -18,11 +18,11 @@ describe('InMemoryEventBusAdapter', () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     const calls: string[] = [];
-    const first = jest.fn().mockImplementation(() => {
+    const first = vi.fn().mockImplementation(() => {
       calls.push('first');
       return Promise.resolve();
     });
-    const second = jest.fn().mockImplementation(() => {
+    const second = vi.fn().mockImplementation(() => {
       calls.push('second');
       return Promise.resolve();
     });
@@ -55,7 +55,7 @@ describe('InMemoryEventBusAdapter', () => {
 
   it('resolves invoking nothing when publishing an empty batch', async () => {
     const bus = new InMemoryEventBusAdapter();
-    const handler = jest.fn().mockResolvedValue(undefined);
+    const handler = vi.fn().mockResolvedValue(undefined);
     bus.subscribe('plant.watered', handler);
 
     await expect(bus.publish([])).resolves.toBeUndefined();
@@ -87,8 +87,8 @@ describe('InMemoryEventBusAdapter', () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
     const failure = new Error('handler failed');
-    const failing = jest.fn().mockRejectedValue(failure);
-    const laterHandler = jest.fn().mockResolvedValue(undefined);
+    const failing = vi.fn().mockRejectedValue(failure);
+    const laterHandler = vi.fn().mockResolvedValue(undefined);
     bus.subscribe('plant.watered', failing);
     bus.subscribe('plant.watered', laterHandler);
 
@@ -102,8 +102,8 @@ describe('InMemoryEventBusAdapter', () => {
     const firstEvent = TestDomainEventMother.create({ eventName: 'a.one' });
     const secondEvent = TestDomainEventMother.create({ eventName: 'a.two' });
     const failure = new Error('handler failed');
-    const failing = jest.fn().mockRejectedValue(failure);
-    const secondHandler = jest.fn().mockResolvedValue(undefined);
+    const failing = vi.fn().mockRejectedValue(failure);
+    const secondHandler = vi.fn().mockResolvedValue(undefined);
     bus.subscribe('a.one', failing);
     bus.subscribe('a.two', secondHandler);
 
@@ -114,7 +114,7 @@ describe('InMemoryEventBusAdapter', () => {
   it('does not de-duplicate repeated identical subscriptions', async () => {
     const bus = new InMemoryEventBusAdapter();
     const event = TestDomainEventMother.create({ eventName: 'plant.watered' });
-    const handler = jest.fn().mockResolvedValue(undefined);
+    const handler = vi.fn().mockResolvedValue(undefined);
     bus.subscribe('plant.watered', handler);
     bus.subscribe('plant.watered', handler);
 

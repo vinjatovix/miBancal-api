@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { Latitude } from '../../../../../../src/Contexts/Agro/Locations/domain/value-objects/Latitude.js';
 import { Longitude } from '../../../../../../src/Contexts/Agro/Locations/domain/value-objects/Longitude.js';

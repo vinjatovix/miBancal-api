@@ -34,8 +34,8 @@ describe('changeAccountWithRetry', () => {
     const first = UserMother.active();
     const second = UserMother.withSessionGeneration({ number: 1 }, first);
     const secondBefore = second.toPrimitives();
-    const find = jest
-      .fn<Promise<User>, []>()
+    const find = vi
+      .fn<() => Promise<User>>()
       .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(second);
     repository.setUpdateOutcomes('stale', 'written');
@@ -54,8 +54,8 @@ describe('changeAccountWithRetry', () => {
   });
 
   it('should end when the account found after a concurrent change is gone', async () => {
-    const find = jest
-      .fn<Promise<User | null>, []>()
+    const find = vi
+      .fn<() => Promise<User | null>>()
       .mockResolvedValueOnce(UserMother.active())
       .mockResolvedValueOnce(null);
     repository.setUpdateOutcomes('stale');

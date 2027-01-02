@@ -27,10 +27,10 @@ import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
 const BED_DELETED = 'bed.deleted';
 
 const silentLogger: AppLogger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 };
 
 type Envelopes = readonly KafkaDomainEventEnvelope[];

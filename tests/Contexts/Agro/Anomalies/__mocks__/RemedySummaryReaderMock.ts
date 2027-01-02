@@ -4,8 +4,8 @@ import type {
 } from '../../../../../src/Contexts/Agro/Anomalies/application/queries/index.js';
 
 export class RemedySummaryReaderMock implements RemedySummaryReader {
-  private readonly findExistingSlugsMock = jest.fn();
-  private readonly findActiveSummariesBySlugsMock = jest.fn();
+  private readonly findExistingSlugsMock = vi.fn();
+  private readonly findActiveSummariesBySlugsMock = vi.fn();
   private readonly existingSlugs = new Set<string>();
   private readonly summaries = new Map<string, RemedySummaryView>();
 

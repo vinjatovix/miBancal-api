@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import {
@@ -53,7 +55,7 @@ describe('RecordCultivationLogEntry', () => {
   let activePlant: Plant;
   let gardenInputRepository: GardenInputRepositoryMock;
   let anomalyRepository: AnomalyRepositoryMock;
-  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
   let eventBus: EventBus;
   let unitOfWork: UnitOfWorkMock;
   let useCase: RecordCultivationLogEntry;
@@ -68,8 +70,10 @@ describe('RecordCultivationLogEntry', () => {
     plantRepository.addToStorage(activePlant);
     gardenInputRepository = new GardenInputRepositoryMock();
     anomalyRepository = new AnomalyRepositoryMock();
-    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    eventBus = { publish, subscribe: jest.fn() };
+    publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    eventBus = { publish, subscribe: vi.fn() };
     unitOfWork = new UnitOfWorkMock();
     useCase = useCaseIn({
       bedRepository,
@@ -189,9 +193,9 @@ describe('RecordCultivationLogEntry', () => {
         'store',
         cultivationLogEntryRepository.create.bind(cultivationLogEntryRepository)
       );
-      jest
-        .spyOn(cultivationLogEntryRepository, 'create')
-        .mockImplementation(write);
+      vi.spyOn(cultivationLogEntryRepository, 'create').mockImplementation(
+        write
+      );
       publish.mockImplementation(
         unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
       );
@@ -218,13 +222,13 @@ describe('RecordCultivationLogEntry', () => {
     });
 
     it('publishes the event again when the unit of work runs its work twice', async () => {
-      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
         await work();
         return work();
       });
-      jest
-        .spyOn(cultivationLogEntryRepository, 'create')
-        .mockResolvedValue(undefined);
+      vi.spyOn(cultivationLogEntryRepository, 'create').mockResolvedValue(
+        undefined
+      );
 
       await useCase.execute(onBed(ownedBed()));
 

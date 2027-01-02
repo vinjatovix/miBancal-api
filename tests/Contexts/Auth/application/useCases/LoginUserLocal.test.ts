@@ -7,15 +7,14 @@ import {
   UserSessionRepositoryMock
 } from '../../__mocks__/index.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
-import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 import { sessionOpenerWith } from '../__fixtures__/sessionOpening.js';
 import { LoginUserRequestMother } from '../mothers/index.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (await import('../__fixtures__/recordedLogger.js')).loggerPluginMock()
 );
 
 const errorOf = (promise: Promise<unknown>): Promise<unknown> =>
@@ -66,7 +65,7 @@ describe('LoginUserLocal', () => {
     'should refuse with the cost of a password check when %s',
     async (_case, found) => {
       repository.setSearchResult(found());
-      const compareSpy = jest.spyOn(encrypter, 'compare');
+      const compareSpy = vi.spyOn(encrypter, 'compare');
       const request = LoginUserRequestMother.random();
 
       await expect(loginUser.run(request)).rejects.toThrow(
@@ -91,7 +90,7 @@ describe('LoginUserLocal', () => {
     repository.setSearchResult(
       UserMother.pending({ email: new Email(request.email) })
     );
-    const compareSpy = jest.spyOn(encrypter, 'compare');
+    const compareSpy = vi.spyOn(encrypter, 'compare');
 
     const refused = await errorOf(loginUser.run(request));
 
@@ -108,7 +107,7 @@ describe('LoginUserLocal', () => {
         UserMother.active({ email: new Email(request.email) })
       )
     );
-    const compareSpy = jest.spyOn(encrypter, 'compare');
+    const compareSpy = vi.spyOn(encrypter, 'compare');
 
     const refused = await errorOf(loginUser.run(request));
 

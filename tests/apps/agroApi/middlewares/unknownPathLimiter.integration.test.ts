@@ -188,7 +188,7 @@ describe('limit of unknown paths', () => {
 
   const moveClock = (elapsedMs: number): void => {
     const later = Date.now() + elapsedMs;
-    jest.spyOn(Date, 'now').mockReturnValue(later);
+    vi.spyOn(Date, 'now').mockReturnValue(later);
   };
 
   beforeEach(async () => {
@@ -196,7 +196,7 @@ describe('limit of unknown paths', () => {
   });
 
   afterEach(async () => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
     await closeServer(server);
   });
 
@@ -436,11 +436,7 @@ describe('limit of unknown paths', () => {
     });
 
     it('should have the limit in development', async () => {
-      const environment = jest.replaceProperty(
-        process.env,
-        'NODE_ENV',
-        'development'
-      );
+      vi.stubEnv('NODE_ENV', 'development');
 
       try {
         await restart({ followsEnvironment: true });
@@ -448,7 +444,7 @@ describe('limit of unknown paths', () => {
 
         await expectStatus(429, '/one-more');
       } finally {
-        environment.restore();
+        vi.unstubAllEnvs();
       }
     });
   });

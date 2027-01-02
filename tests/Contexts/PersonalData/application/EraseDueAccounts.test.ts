@@ -1,3 +1,5 @@
+import type { Mock, Mocked } from 'vitest';
+
 import type { PlantLikesCounterRepository } from '../../../../src/Contexts/Agro/Plants/domain/repositories/interfaces/PlantLikesCounterRepository.js';
 import { Username } from '../../../../src/Contexts/Auth/domain/value-objects/Username.js';
 import { EraseDueAccounts } from '../../../../src/Contexts/PersonalData/application/services/EraseDueAccounts.js';
@@ -26,11 +28,11 @@ const USERNAME = 'marta';
 const UNITS_OF_AN_EMPTY_ACCOUNT =
   ERASABLE_RECORD_KINDS.length + 1 + AUDITED_RECORD_KINDS.length;
 
-const buildLogger = (): jest.Mocked<AppLogger> => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+const buildLogger = (): Mocked<AppLogger> => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 describe('EraseDueAccounts', () => {
@@ -38,8 +40,8 @@ describe('EraseDueAccounts', () => {
   let eraser: OwnedRecordsEraserMock;
   let authorEraser: AuthorEraserMock;
   let unitOfWork: UnitOfWorkMock;
-  let decrementMany: jest.Mock<Promise<void>, [readonly string[]]>;
-  let logger: jest.Mocked<AppLogger>;
+  let decrementMany: Mock<(...args: [readonly string[]]) => Promise<void>>;
+  let logger: Mocked<AppLogger>;
   let eraseDueAccounts: EraseDueAccounts;
 
   beforeEach(() => {
@@ -50,15 +52,15 @@ describe('EraseDueAccounts', () => {
     eraser = new OwnedRecordsEraserMock();
     authorEraser = new AuthorEraserMock();
     unitOfWork = new UnitOfWorkMock();
-    decrementMany = jest.fn<Promise<void>, [readonly string[]]>();
+    decrementMany = vi.fn<(...args: [readonly string[]]) => Promise<void>>();
     decrementMany.mockImplementation(
       unitOfWork.trace('decrementMany', () => Promise.resolve())
     );
     const plantLikesCounterRepository: PlantLikesCounterRepository = {
-      setLikesCount: jest.fn(),
+      setLikesCount: vi.fn(),
       decrementMany,
-      getLikesCount: jest.fn(),
-      getLikesCounts: jest.fn()
+      getLikesCount: vi.fn(),
+      getLikesCounts: vi.fn()
     };
     logger = buildLogger();
     eraseDueAccounts = new EraseDueAccounts({

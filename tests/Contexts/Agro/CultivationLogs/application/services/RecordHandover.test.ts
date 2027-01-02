@@ -138,7 +138,7 @@ describe('RecordHandover', () => {
 
   it('writes one entry per loose crop in each log', async () => {
     const [first, second] = [looseCrop(), looseCrop()];
-    const createMany = jest.spyOn(entries, 'createMany');
+    const createMany = vi.spyOn(entries, 'createMany');
 
     await record(first, second);
 

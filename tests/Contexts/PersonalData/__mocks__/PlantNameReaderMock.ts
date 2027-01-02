@@ -5,9 +5,8 @@ import type {
 
 export class PlantNameReaderMock implements PlantNameReader {
   private readonly names: PlantNames[] = [];
-  private readonly findNamesByIdsMock = jest.fn<
-    Promise<readonly PlantNames[]>,
-    [readonly string[]]
+  private readonly findNamesByIdsMock = vi.fn<
+    (...args: [readonly string[]]) => Promise<readonly PlantNames[]>
   >((ids) =>
     Promise.resolve(this.names.filter((entry) => ids.includes(entry.id)))
   );

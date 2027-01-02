@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { mapOpenMeteoArchive } from '../../../../../src/Contexts/Weather/History/mappers/openMeteoArchiveMapper.js';
 import {

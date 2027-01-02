@@ -1,12 +1,13 @@
+import type { Mock } from 'vitest';
 export type FakeOutboxBacklog = {
-  oldestPendingCreatedAt: jest.Mock<Promise<Date | undefined>, []>;
+  oldestPendingCreatedAt: Mock<() => Promise<Date | undefined>>;
   answerWith: (createdAt: Date | undefined) => void;
   failWith: (error: Error) => void;
 };
 
 export const buildFakeOutboxBacklog = (): FakeOutboxBacklog => {
   let next: () => Promise<Date | undefined> = () => Promise.resolve(undefined);
-  const oldestPendingCreatedAt = jest.fn<Promise<Date | undefined>, []>(() =>
+  const oldestPendingCreatedAt = vi.fn<() => Promise<Date | undefined>>(() =>
     next()
   );
 

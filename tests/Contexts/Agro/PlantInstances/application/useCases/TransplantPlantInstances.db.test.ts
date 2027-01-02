@@ -1,5 +1,6 @@
 import { asClass, asValue } from 'awilix';
 import type { Document } from 'mongodb';
+import type { MockInstance } from 'vitest';
 
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
@@ -99,7 +100,7 @@ describe('a stored transplant and the reminders of its crop', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -143,12 +144,12 @@ describe('a stored transplant and the reminders of its crop', () => {
       );
   };
 
-  const changeAfterEachRead = (times: number): jest.SpyInstance => {
+  const changeAfterEachRead = (times: number): MockInstance => {
     const read =
       reminderRepository.findPendingForCrops.bind(reminderRepository);
     let changes = 0;
 
-    return jest
+    return vi
       .spyOn(reminderRepository, 'findPendingForCrops')
       .mockImplementation(async (...args) => {
         const found = await read(...args);
@@ -162,9 +163,10 @@ describe('a stored transplant and the reminders of its crop', () => {
 
   it('stores nothing when what follows the crops fails', async () => {
     const before = await everythingStored();
-    jest
-      .spyOn(context.container.resolve('cropMoveFollower'), 'follow')
-      .mockRejectedValue(new ForcedFailure());
+    vi.spyOn(
+      context.container.resolve('cropMoveFollower'),
+      'follow'
+    ).mockRejectedValue(new ForcedFailure());
 
     await expect(transplant()).rejects.toBeInstanceOf(ForcedFailure);
 
@@ -184,10 +186,10 @@ describe('a stored transplant and the reminders of its crop', () => {
       })
     );
     const before = await everythingStored();
-    const create = jest.spyOn(reminderRepository, 'create');
+    const create = vi.spyOn(reminderRepository, 'create');
     const follower = context.container.resolve('cropMoveFollower');
     const follow = follower.follow.bind(follower);
-    jest.spyOn(follower, 'follow').mockImplementation(async (move) => {
+    vi.spyOn(follower, 'follow').mockImplementation(async (move) => {
       await follow(move);
       throw new ForcedFailure();
     });
@@ -308,12 +310,10 @@ describe('a stored transplant and the reminders of its crop', () => {
 
     it('are stored together with the move or not at all', async () => {
       const before = await everythingStored();
-      jest
-        .spyOn(
-          context.container.resolve('cultivationLogEntryRepository'),
-          'createMany'
-        )
-        .mockRejectedValue(new ForcedFailure());
+      vi.spyOn(
+        context.container.resolve('cultivationLogEntryRepository'),
+        'createMany'
+      ).mockRejectedValue(new ForcedFailure());
 
       await expect(transplant()).rejects.toBeInstanceOf(ForcedFailure);
 

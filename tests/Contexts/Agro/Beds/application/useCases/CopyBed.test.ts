@@ -732,7 +732,7 @@ describe('CopyBed', () => {
         cropStartLog.follow.bind(cropStartLog)
       );
       const storedBeds: unknown[] = [];
-      jest.spyOn(cropStartLog, 'follow').mockImplementation((report) => {
+      vi.spyOn(cropStartLog, 'follow').mockImplementation((report) => {
         storedBeds.push(bedRepository.saveManyCalls.length);
         return follow(report);
       });
@@ -785,7 +785,7 @@ describe('CopyBed', () => {
 
     it('fails with the log', async () => {
       const failure = new DomainConflictException('busy');
-      jest.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
+      vi.spyOn(cropStartLog, 'follow').mockRejectedValue(failure);
 
       await expect(
         useCase.execute({ ...originalWith(true), sownHere: true }, user)

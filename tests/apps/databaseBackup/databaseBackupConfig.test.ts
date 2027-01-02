@@ -1,5 +1,5 @@
-jest.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
-  loadEnvFile: jest.fn()
+vi.mock('../../../src/shared/infrastructure/config/loadEnvFile.js', () => ({
+  loadEnvFile: vi.fn()
 }));
 
 import {
@@ -62,7 +62,7 @@ describe('databaseBackupConfig', () => {
 
   it('takes a variable from the file of variables', () => {
     delete process.env.BACKUP_S3_BUCKET;
-    jest.mocked(loadEnvFile).mockImplementationOnce(() => {
+    vi.mocked(loadEnvFile).mockImplementationOnce(() => {
       process.env.BACKUP_S3_BUCKET = 'from-file';
     });
 

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { DeleteLocation } from '../../../../../../src/Contexts/Agro/Locations/application/useCases/DeleteLocation.js';
 import { LocationDeleted } from '../../../../../../src/Contexts/Agro/Locations/domain/events/index.js';
 import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
@@ -19,7 +21,7 @@ import { LocationFactory } from '../../domain/mothers/LocationFactory.js';
 
 describe('DeleteLocation', () => {
   let repository: LocationRepositoryMock;
-  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
   let eventBus: EventBus;
   let unitOfWork: UnitOfWorkMock;
   let locationAccessRepository: LocationAccessRepositoryMock;
@@ -29,8 +31,10 @@ describe('DeleteLocation', () => {
 
   beforeEach(() => {
     repository = new LocationRepositoryMock();
-    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    eventBus = { publish, subscribe: jest.fn() };
+    publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    eventBus = { publish, subscribe: vi.fn() };
     unitOfWork = new UnitOfWorkMock();
     locationAccessRepository = new LocationAccessRepositoryMock();
     invitedEmailRepository = new InvitedEmailRepositoryMock();
@@ -62,7 +66,7 @@ describe('DeleteLocation', () => {
       'updateWithDiff',
       repository.updateWithDiff.bind(repository)
     );
-    jest.spyOn(repository, 'updateWithDiff').mockImplementation(write);
+    vi.spyOn(repository, 'updateWithDiff').mockImplementation(write);
     publish.mockImplementation(
       unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
     );
@@ -98,7 +102,7 @@ describe('DeleteLocation', () => {
   it('publishes the same pulled events on a retried unit of work callback', async () => {
     const location = LocationFactory.domainBase({});
     repository.addToStorage(location);
-    jest.spyOn(repository, 'updateWithDiff').mockResolvedValue('written');
+    vi.spyOn(repository, 'updateWithDiff').mockResolvedValue('written');
     const retryingUnitOfWork: UnitOfWork = {
       async run<T>(work: () => Promise<T>): Promise<T> {
         await work();
@@ -171,7 +175,7 @@ describe('DeleteLocation', () => {
         name,
         sharing.deleteAllByLocation.bind(sharing)
       );
-      jest.spyOn(sharing, 'deleteAllByLocation').mockImplementation(traced);
+      vi.spyOn(sharing, 'deleteAllByLocation').mockImplementation(traced);
     }
 
     await useCase.execute(locationId, ownerId, USER, [location.version]);

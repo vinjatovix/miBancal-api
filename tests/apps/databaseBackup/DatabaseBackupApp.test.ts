@@ -24,20 +24,20 @@ const CLOSE_LIMIT_MS = 5_000;
 const never = (): Promise<never> => new Promise(() => undefined);
 
 const buildHarness = ({ dryRun = false }: { dryRun?: boolean } = {}) => {
-  const connect = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const close = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const dispose = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const execute = jest
-    .fn<Promise<void>, [MakeDatabaseCopyRequest]>()
+  const connect = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const dispose = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const execute = vi
+    .fn<(...args: [MakeDatabaseCopyRequest]) => Promise<void>>()
     .mockResolvedValue(undefined);
-  const createClient = jest.fn(
+  const createClient = vi.fn(
     (_uri: string): MongoClient =>
       ({
         connect,
         close
       }) as unknown as MongoClient
   );
-  const buildContainer = jest.fn(
+  const buildContainer = vi.fn(
     (): DatabaseBackupContainer =>
       ({
         resolve: () => ({ execute }),
@@ -78,14 +78,14 @@ const buildHarness = ({ dryRun = false }: { dryRun?: boolean } = {}) => {
 
 describe('DatabaseBackupApp', () => {
   beforeEach(() => {
-    jest.useFakeTimers({
-      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask']
+    vi.useFakeTimers({
+      toNotFake: ['setImmediate', 'nextTick', 'queueMicrotask']
     });
   });
 
   afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it.each([true, false])(
@@ -108,14 +108,14 @@ describe('DatabaseBackupApp', () => {
       expect(logger.error).not.toHaveBeenCalled();
       expect(close).toHaveBeenCalledTimes(1);
       expect(dispose).toHaveBeenCalledTimes(1);
-      expect(jest.getTimerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
     }
   );
 
   it('names the stage, the cause and the duration of a copy that failed', async () => {
     const { app, execute, close, logger } = buildHarness();
     execute.mockImplementation(async () => {
-      await jest.advanceTimersByTimeAsync(2_340);
+      await vi.advanceTimersByTimeAsync(2_340);
       throw new CopyRunFailedException(
         'store',
         new CopyNotStoredException('cut')
@@ -166,7 +166,7 @@ describe('DatabaseBackupApp', () => {
   ][] = [
     [
       'the limit of its duration',
-      () => jest.advanceTimersByTimeAsync(LIMIT_MS),
+      () => vi.advanceTimersByTimeAsync(LIMIT_MS),
       /limit of 60000 ms/
     ],
     [
@@ -180,7 +180,7 @@ describe('DatabaseBackupApp', () => {
   ];
 
   describe.each(stops)('stopped by %s', (_case, stop, reason) => {
-    const flushed = (): Promise<unknown> => jest.advanceTimersByTimeAsync(0);
+    const flushed = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0);
 
     it('fails when the connection never ends, and closes it', async () => {
       const { app, connect, close, execute, logger } = buildHarness();
@@ -230,7 +230,7 @@ describe('DatabaseBackupApp', () => {
       await flushed();
 
       await stop(app);
-      await jest.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS);
 
       await expect(run).resolves.toBe('succeeded');
     });
@@ -244,9 +244,9 @@ describe('DatabaseBackupApp', () => {
       outcome = result;
     });
 
-    await jest.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
     expect(outcome).toBeUndefined();
-    await jest.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(1);
     await run;
 
     expect(outcome).toBe('succeeded');

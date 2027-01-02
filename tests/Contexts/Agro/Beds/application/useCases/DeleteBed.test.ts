@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { DeleteBed } from '../../../../../../src/Contexts/Agro/Beds/application/useCases/DeleteBed.js';
 import { BedDeleted } from '../../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
@@ -18,7 +20,7 @@ import { BedFactory } from '../../domain/mothers/BedFactory.js';
 describe('DeleteBed', () => {
   const CURRENT_VERSION = 0;
   let bedRepository: BedRepositoryMock;
-  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
   let eventBus: EventBus;
   let unitOfWork: UnitOfWorkMock;
   let useCase: DeleteBed;
@@ -31,8 +33,10 @@ describe('DeleteBed', () => {
 
   beforeEach(() => {
     bedRepository = new BedRepositoryMock();
-    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    eventBus = { publish, subscribe: jest.fn() };
+    publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    eventBus = { publish, subscribe: vi.fn() };
     unitOfWork = new UnitOfWorkMock();
     useCase = new DeleteBed({
       gardenAccess: gardenAccessOver({ bedRepository }),
@@ -50,7 +54,7 @@ describe('DeleteBed', () => {
         'deleteBed',
         bedRepository.updateWithDiff.bind(bedRepository)
       );
-      jest.spyOn(bedRepository, 'updateWithDiff').mockImplementation(write);
+      vi.spyOn(bedRepository, 'updateWithDiff').mockImplementation(write);
       publish.mockImplementation(
         unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
       );
@@ -84,7 +88,7 @@ describe('DeleteBed', () => {
     it('re-announces the captured fact on a retried attempt without draining it to empty', async () => {
       const bed = BedFactory.fromUser(USER);
       bedRepository.addToStorage(bed);
-      jest.spyOn(bedRepository, 'updateWithDiff').mockResolvedValue('written');
+      vi.spyOn(bedRepository, 'updateWithDiff').mockResolvedValue('written');
       const retryingUnitOfWork: UnitOfWork = {
         async run<T>(work: () => Promise<T>): Promise<T> {
           await work();

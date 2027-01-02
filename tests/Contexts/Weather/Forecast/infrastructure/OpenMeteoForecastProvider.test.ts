@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { Coordinates } from '../../../../../src/Contexts/shared/domain/spatial/index.js';
 import { OpenMeteoForecastProvider } from '../../../../../src/Contexts/Weather/Forecast/infrastructure/OpenMeteoForecastProvider.js';

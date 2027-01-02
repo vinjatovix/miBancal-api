@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it, vi, type Mocked } from 'vitest';
 
 import { CopyBedController } from '../../../../../src/apps/agroApi/controllers/Beds/CopyBedController.js';
 import { copyBedRequest } from '../../../../../src/apps/agroApi/controllers/Beds/requestSchemas.js';
@@ -25,12 +25,12 @@ describe('CopyBedController', () => {
     roles: ['user']
   };
 
-  let copyBedMock: jest.Mocked<Pick<CopyBed, 'execute'>>;
+  let copyBedMock: Mocked<Pick<CopyBed, 'execute'>>;
   let controller: CopyBedController;
 
   beforeEach(() => {
     copyBedMock = {
-      execute: jest.fn()
+      execute: vi.fn()
     };
     controller = new CopyBedController({
       copyBed: copyBedMock as unknown as CopyBed

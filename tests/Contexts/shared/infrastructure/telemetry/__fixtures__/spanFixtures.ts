@@ -1,6 +1,7 @@
 import { type Attributes, SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
+import type { Mock } from 'vitest';
 
 type ExportArguments = Parameters<SpanExporter['export']>;
 type ExportResult = Parameters<ExportArguments[1]>[0];
@@ -50,9 +51,9 @@ export const buildReadableSpan = (
 });
 
 export type FakeSpanExporter = {
-  export: jest.Mock<void, ExportArguments>;
-  shutdown: jest.Mock<Promise<void>, []>;
-  forceFlush: jest.Mock<Promise<void>, []>;
+  export: Mock<(...args: ExportArguments) => void>;
+  shutdown: Mock<() => Promise<void>>;
+  forceFlush: Mock<() => Promise<void>>;
   answerWith: (result: ExportResult) => void;
 };
 
@@ -60,11 +61,13 @@ export const buildFakeSpanExporter = (): FakeSpanExporter => {
   let nextResult: ExportResult = { code: 0 };
 
   return {
-    export: jest.fn<void, ExportArguments>((_spans, resultCallback) => {
-      resultCallback(nextResult);
-    }),
-    shutdown: jest.fn<Promise<void>, []>(() => Promise.resolve()),
-    forceFlush: jest.fn<Promise<void>, []>(() => Promise.resolve()),
+    export: vi.fn<(...args: ExportArguments) => void>(
+      (_spans, resultCallback) => {
+        resultCallback(nextResult);
+      }
+    ),
+    shutdown: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    forceFlush: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     answerWith: (result) => {
       nextResult = result;
     }

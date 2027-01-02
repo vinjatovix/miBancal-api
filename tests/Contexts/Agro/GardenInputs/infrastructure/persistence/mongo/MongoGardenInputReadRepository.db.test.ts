@@ -291,7 +291,7 @@ describe('MongoGardenInputReadRepository', () => {
     });
 
     it('returns nothing without querying when no slug is given', async () => {
-      const collection = jest.spyOn(context.db, 'collection');
+      const collection = vi.spyOn(context.db, 'collection');
 
       const summaries = await repository.findActiveSummariesBySlugs([]);
 

@@ -142,7 +142,7 @@ describe('RefreshToken', () => {
 
   it('should discard the token when a sign-out was stored during the renewal', async () => {
     const session = holdSessionOf(UserMother.active());
-    jest.spyOn(sessions, 'extend').mockResolvedValue(false);
+    vi.spyOn(sessions, 'extend').mockResolvedValue(false);
 
     await expect(renew(session)).rejects.toThrow(InvalidSessionException);
   });

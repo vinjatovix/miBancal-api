@@ -304,7 +304,7 @@ describe('GetLocationLayout', () => {
       const location = seedLocation();
       const beds = [0, 160, 320].map((x) => placedBed(location.id, x));
       unplacedBed(location.id);
-      const readOutlines = jest.spyOn(
+      const readOutlines = vi.spyOn(
         plantInstanceRepository,
         'findActiveOutlinesByBedIds'
       );
@@ -321,7 +321,7 @@ describe('GetLocationLayout', () => {
     it('reads no crops when no bed is placed', async () => {
       const location = seedLocation();
       unplacedBed(location.id);
-      const readOutlines = jest.spyOn(
+      const readOutlines = vi.spyOn(
         plantInstanceRepository,
         'findActiveOutlinesByBedIds'
       );
@@ -335,7 +335,7 @@ describe('GetLocationLayout', () => {
       const location = seedLocation();
       const bed = placedBed(location.id, 0);
       cropIn(bed.id);
-      const readFullCrops = jest.spyOn(
+      const readFullCrops = vi.spyOn(
         plantInstanceRepository,
         'findActiveByBedIds'
       );

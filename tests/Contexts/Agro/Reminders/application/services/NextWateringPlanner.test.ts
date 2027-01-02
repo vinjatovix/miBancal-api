@@ -488,7 +488,7 @@ describe('NextWateringPlanner', () => {
     });
 
     it('does not count when it was done somewhere else', async () => {
-      const hasReactedTo = jest.spyOn(ledger, 'hasReactedTo');
+      const hasReactedTo = vi.spyOn(ledger, 'hasReactedTo');
       cropWatered('weekly');
       forBed();
 

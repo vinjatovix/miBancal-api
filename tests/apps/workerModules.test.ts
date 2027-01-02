@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-jest.setTimeout(60_000);
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const run = promisify(execFile);
 
@@ -22,7 +22,7 @@ const loadInNode = async (module: string): Promise<string> => {
   return stdout.trim();
 };
 
-// Jest compiles to CommonJS, so it accepts a named import that Node refuses.
+// Vitest accepts a named import of a CommonJS package that Node refuses.
 describe('modules of the workers in Node', () => {
   it.each([
     'outboxWorker',

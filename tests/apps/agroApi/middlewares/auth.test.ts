@@ -15,7 +15,7 @@ describe('auth middleware', () => {
       { container: containerOf(buildAuthentication()) }
     );
     const res = { locals: {} } as Response;
-    const next = jest.fn();
+    const next = vi.fn();
 
     await auth(req, res, next);
 

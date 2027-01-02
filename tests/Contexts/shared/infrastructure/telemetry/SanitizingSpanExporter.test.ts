@@ -23,7 +23,7 @@ describe('SanitizingSpanExporter', () => {
   });
 
   const exported = (span: ReadableSpan): ReadableSpan => {
-    exporter.export([span], jest.fn());
+    exporter.export([span], vi.fn());
     const [copy] = inner.export.mock.calls[0]?.[0] ?? [];
     if (copy === undefined) throw new TypeError('No span was exported');
     return copy;
@@ -128,7 +128,7 @@ describe('SanitizingSpanExporter', () => {
   });
 
   it('should hand the result back and delegate shutdown and flush', async () => {
-    const resultCallback = jest.fn();
+    const resultCallback = vi.fn();
 
     exporter.export([], resultCallback);
     await exporter.forceFlush();

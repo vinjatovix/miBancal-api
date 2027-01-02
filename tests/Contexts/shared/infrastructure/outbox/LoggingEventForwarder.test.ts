@@ -1,12 +1,14 @@
+import type { Mocked } from 'vitest';
+
 import type { OutboxRecord } from '../../../../../src/Contexts/shared/application/outbox/index.js';
 import { LoggingEventForwarder } from '../../../../../src/Contexts/shared/infrastructure/outbox/index.js';
 import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/logger.plugin.js';
 
-const buildLogger = (): jest.Mocked<AppLogger> => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+const buildLogger = (): Mocked<AppLogger> => ({
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const buildRecord = (overrides: Partial<OutboxRecord> = {}): OutboxRecord => ({

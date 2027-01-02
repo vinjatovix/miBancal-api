@@ -51,7 +51,7 @@ describe('releaseCropsBySystem', () => {
     const reminder = holding();
     stored(reminder);
     const before = reminder.toPrimitives();
-    const write = jest.spyOn(repository, 'updateWithDiff');
+    const write = vi.spyOn(repository, 'updateWithDiff');
 
     await releaseCropsBySystem(
       [reminder],
@@ -81,7 +81,7 @@ describe('releaseCropsBySystem', () => {
     const reminder = holding(other);
     stored(reminder);
     const before = reminder.toPrimitives();
-    const write = jest.spyOn(repository, 'updateWithDiff');
+    const write = vi.spyOn(repository, 'updateWithDiff');
 
     await releaseCropsBySystem(
       [reminder],
@@ -107,7 +107,7 @@ describe('releaseCropsBySystem', () => {
       ReminderMother.pendingForCrop(),
       ReminderMother.pendingForBed()
     );
-    const write = jest.spyOn(repository, 'updateWithDiff');
+    const write = vi.spyOn(repository, 'updateWithDiff');
 
     const counts = await releaseCropsBySystem(
       reminders,
@@ -123,9 +123,9 @@ describe('releaseCropsBySystem', () => {
 
   it('turns a stale version into a concurrent modification to be retried', async () => {
     const reminders = stored(holding());
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValue(new DomainStaleVersionException());
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValue(
+      new DomainStaleVersionException()
+    );
 
     const release = releaseCropsBySystem(
       reminders,
@@ -143,7 +143,7 @@ describe('releaseCropsBySystem', () => {
   it('lets any other failure through unchanged', async () => {
     const reminders = stored(holding());
     const failure = new DomainNotFoundException('Reminder not found');
-    jest.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
 
     const release = releaseCropsBySystem(
       reminders,

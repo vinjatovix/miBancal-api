@@ -19,10 +19,10 @@ import { FamilyReadViewMother } from '../application/queries/FamilyReadViewMothe
  * `id` and the requested fields when the read has a fieldset.
  */
 export class FamilyReadRepositoryMock implements FamilyReadRepository {
-  private readonly findByIdMock = jest.fn();
-  private readonly findBySlugMock = jest.fn();
-  private readonly findAllMock = jest.fn();
-  private readonly findSummariesByIdsMock = jest.fn();
+  private readonly findByIdMock = vi.fn();
+  private readonly findBySlugMock = vi.fn();
+  private readonly findAllMock = vi.fn();
+  private readonly findSummariesByIdsMock = vi.fn();
   private readonly storage = new Map<string, FamilyReadView>();
 
   findById(

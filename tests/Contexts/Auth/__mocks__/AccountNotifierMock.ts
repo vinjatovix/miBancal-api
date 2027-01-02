@@ -3,11 +3,12 @@ import type { AuthProvider } from '../../../../src/Contexts/Auth/domain/value-ob
 import type { Email } from '../../../../src/Contexts/shared/domain/valueObject/index.js';
 
 export class AccountNotifierMock implements AccountNotifier {
-  readonly activation = jest.fn<void, [Email, string]>();
-  readonly registrationAttempt = jest.fn<void, [Email]>();
-  readonly providerLinked = jest.fn<void, [Email, AuthProvider, Date]>();
-  readonly passwordReset = jest.fn<void, [Email, string]>();
-  readonly passwordChanged = jest.fn<void, [Email]>();
+  readonly activation = vi.fn<(...args: [Email, string]) => void>();
+  readonly registrationAttempt = vi.fn<(...args: [Email]) => void>();
+  readonly providerLinked =
+    vi.fn<(...args: [Email, AuthProvider, Date]) => void>();
+  readonly passwordReset = vi.fn<(...args: [Email, string]) => void>();
+  readonly passwordChanged = vi.fn<(...args: [Email]) => void>();
 
   assertActivationSentTo(email: Email, token: string): void {
     expect(this.activation).toHaveBeenCalledTimes(1);

@@ -33,9 +33,7 @@ describe('ForgotPasswordController', () => {
   });
 
   it('passes the validated body to the use case and answers 202 Accepted with no body', async () => {
-    const runSpy = jest
-      .spyOn(forgotPassword, 'run')
-      .mockResolvedValue(undefined);
+    const runSpy = vi.spyOn(forgotPassword, 'run').mockResolvedValue(undefined);
     const body = { email: 'user@example.com' };
     const req = buildRequest({ body });
     const { res, status, send } = buildResponse();

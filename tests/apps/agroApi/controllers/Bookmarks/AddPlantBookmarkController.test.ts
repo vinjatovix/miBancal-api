@@ -27,7 +27,7 @@ describe('AddPlantBookmarkController', () => {
 
   it('answers 201 Created with bookmark item when newly added', async () => {
     const addPlantBookmark = {
-      execute: jest.fn().mockResolvedValue({ item: bookmarkItem, status: 201 })
+      execute: vi.fn().mockResolvedValue({ item: bookmarkItem, status: 201 })
     } as unknown as AddPlantBookmark;
     const controller = new AddPlantBookmarkController({ addPlantBookmark });
     const req = buildRequest({ body: { plantId } });
@@ -44,7 +44,7 @@ describe('AddPlantBookmarkController', () => {
 
   it('answers 200 OK with bookmark item when bookmark already exists', async () => {
     const addPlantBookmark = {
-      execute: jest.fn().mockResolvedValue({ item: bookmarkItem, status: 200 })
+      execute: vi.fn().mockResolvedValue({ item: bookmarkItem, status: 200 })
     } as unknown as AddPlantBookmark;
     const controller = new AddPlantBookmarkController({ addPlantBookmark });
     const req = buildRequest({ body: { plantId } });
@@ -62,7 +62,7 @@ describe('AddPlantBookmarkController', () => {
   it('forwards error to next when use case execution fails', async () => {
     const error = new Error('Database down');
     const addPlantBookmark = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as AddPlantBookmark;
     const controller = new AddPlantBookmarkController({ addPlantBookmark });
     const req = buildRequest({ body: { plantId } });
@@ -77,7 +77,7 @@ describe('AddPlantBookmarkController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const addPlantBookmark = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as AddPlantBookmark;
     const controller = new AddPlantBookmarkController({ addPlantBookmark });
     const req = buildRequest({ body: { plantId } });

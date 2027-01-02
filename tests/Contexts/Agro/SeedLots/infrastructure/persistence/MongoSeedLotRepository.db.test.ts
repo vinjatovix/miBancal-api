@@ -211,7 +211,7 @@ describe('MongoSeedLotRepository', () => {
     });
 
     it('makes no query when no id is asked for', async () => {
-      const find = jest.spyOn(Collection.prototype, 'find');
+      const find = vi.spyOn(Collection.prototype, 'find');
 
       expect(
         await repository.findVarietiesOwnedByIds([], randomUserId())

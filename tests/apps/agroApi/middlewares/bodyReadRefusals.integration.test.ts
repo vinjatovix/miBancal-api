@@ -7,6 +7,7 @@ import {
   gzipSync,
   zstdCompressSync
 } from 'node:zlib';
+
 import express, {
   type Express,
   type NextFunction,
@@ -15,6 +16,7 @@ import express, {
 } from 'express';
 import { assertResponseMatchesOpenApi } from 'pure-openapi-assert';
 import request from 'supertest';
+import type { Mock } from 'vitest';
 
 import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import { mountRequestIntake } from '../../../../src/apps/agroApi/requestIntake.js';
@@ -207,7 +209,7 @@ type Recorder = {
   logger: RecordingLogger;
   errorHandled: Promise<void>;
   markErrorHandled: () => void;
-  reachedRoute: jest.Mock<void, [unknown]>;
+  reachedRoute: Mock<(...args: [unknown]) => void>;
   readerErrors: ReaderError[];
 };
 
@@ -221,7 +223,7 @@ const buildRecorder = (): Recorder => {
     logger: buildRecordingLogger(),
     errorHandled,
     markErrorHandled,
-    reachedRoute: jest.fn<void, [unknown]>(),
+    reachedRoute: vi.fn<(...args: [unknown]) => void>(),
     readerErrors: []
   };
 };

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { AuthenticationDependencies } from '../../../../../src/apps/agroApi/middlewares/helpers/index.js';
 import type { SessionAuthentication } from '../../../../../src/Contexts/Auth/application/index.js';
 import { UserSessionMother } from '../../../../Contexts/Auth/domain/mothers/UserSessionMother.js';
@@ -21,7 +23,7 @@ export const ADMITTED = {
 export type FakeAuthentication = AuthenticationDependencies & {
   logger: RecordingLogger;
   authenticateSession: {
-    execute: jest.Mock<Promise<SessionAuthentication>, [string]>;
+    execute: Mock<(...args: [string]) => Promise<SessionAuthentication>>;
   };
 };
 
@@ -31,8 +33,8 @@ export const buildAuthentication = (
 ): FakeAuthentication => ({
   logger: buildRecordingLogger(),
   authenticateSession: {
-    execute: jest
-      .fn<Promise<SessionAuthentication>, [string]>()
+    execute: vi
+      .fn<(...args: [string]) => Promise<SessionAuthentication>>()
       .mockResolvedValue(result)
   }
 });

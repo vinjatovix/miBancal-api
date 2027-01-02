@@ -247,7 +247,7 @@ describe('ListPlants', () => {
     });
 
     it('shares one cache entry for the same plants in any order, case or repetition', async () => {
-      const findAll = jest.spyOn(repository, 'findAll');
+      const findAll = vi.spyOn(repository, 'findAll');
 
       await listPlants.execute(USER, {
         query: { filter: { id: { in: [A, B, C] } } }
@@ -353,7 +353,7 @@ describe('ListPlants', () => {
 
     it('serves a repeated public listing from cache without re-querying', async () => {
       repository.addToStorage(PlantReadViewMother.random());
-      const findAll = jest.spyOn(repository, 'findAll');
+      const findAll = vi.spyOn(repository, 'findAll');
 
       await listPlants.execute(USER);
       await listPlants.execute(USER);
@@ -385,7 +385,7 @@ describe('ListPlants', () => {
 
     it('re-queries after the catalog generation is bumped', async () => {
       repository.addToStorage(PlantReadViewMother.random());
-      const findAll = jest.spyOn(repository, 'findAll');
+      const findAll = vi.spyOn(repository, 'findAll');
 
       await listPlants.execute(USER);
       await cache.bumpGeneration('agro:v1:plants');

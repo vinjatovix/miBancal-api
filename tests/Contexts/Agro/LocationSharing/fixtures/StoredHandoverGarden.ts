@@ -131,7 +131,7 @@ export class StoredHandoverGarden {
   afterTheChecks(change: () => Promise<unknown>): void {
     const unitOfWork = this.context.container.resolve<UnitOfWork>('unitOfWork');
     const run = unitOfWork.run.bind(unitOfWork);
-    jest.spyOn(unitOfWork, 'run').mockImplementationOnce(async (work) => {
+    vi.spyOn(unitOfWork, 'run').mockImplementationOnce(async (work) => {
       await change();
       return run(work);
     });

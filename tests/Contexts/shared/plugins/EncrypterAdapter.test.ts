@@ -1,16 +1,17 @@
 import { compare, hash } from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import type { Mock } from 'vitest';
 
-jest.mock('bcryptjs', () => ({
-  compare: jest.fn(),
-  hash: jest.fn()
+vi.mock('bcryptjs', () => ({
+  compare: vi.fn(),
+  hash: vi.fn()
 }));
 
-jest.mock('jsonwebtoken', () => ({
+vi.mock('jsonwebtoken', () => ({
   __esModule: true,
   default: {
-    sign: jest.fn(),
-    verify: jest.fn()
+    sign: vi.fn(),
+    verify: vi.fn()
   }
 }));
 
@@ -20,17 +21,17 @@ import type { UnknownRecord } from '../../../../src/shared/domain/types/UnknownR
 
 describe('EncrypterAdapter', () => {
   // Overloaded with a callback form, so MockedFunction would type them as void.
-  const mockedHash = hash as unknown as jest.Mock;
-  const mockedCompare = compare as unknown as jest.Mock;
+  const mockedHash = hash as unknown as Mock;
+  const mockedCompare = compare as unknown as Mock;
   const mockedJwt = jwt as unknown as {
-    sign: jest.Mock;
-    verify: jest.Mock;
+    sign: Mock;
+    verify: Mock;
   };
 
   let adapter: EncrypterAdapter;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     adapter = new EncrypterAdapter();
   });
 

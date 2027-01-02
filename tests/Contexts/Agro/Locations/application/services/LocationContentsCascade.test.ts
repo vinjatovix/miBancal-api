@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { BedDeleted } from '../../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
 import type { DeletedLocation } from '../../../../../../src/Contexts/Agro/Locations/application/queries/index.js';
 import { LocationContentsCascade } from '../../../../../../src/Contexts/Agro/Locations/application/services/LocationContentsCascade.js';
@@ -16,7 +18,7 @@ describe('LocationContentsCascade', () => {
   let unitOfWork: UnitOfWorkMock;
   let greenhouseRepository: GreenhouseRepositoryMock;
   let bedRepository: BedRepositoryMock;
-  let stageMock: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let stageMock: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
   let outboxRepository: OutboxRepository;
   let cascade: LocationContentsCascade;
 
@@ -34,7 +36,9 @@ describe('LocationContentsCascade', () => {
     unitOfWork = new UnitOfWorkMock();
     greenhouseRepository = new GreenhouseRepositoryMock();
     bedRepository = new BedRepositoryMock();
-    stageMock = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+    stageMock = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
     outboxRepository = { stage: stageMock };
     cascade = new LocationContentsCascade({
       unitOfWork,
@@ -54,12 +58,12 @@ describe('LocationContentsCascade', () => {
       'findBeds',
       bedRepository.findActiveByLocation.bind(bedRepository)
     );
-    jest
-      .spyOn(greenhouseRepository, 'findActiveByLocation')
-      .mockImplementation(traceFindGreenhouses);
-    jest
-      .spyOn(bedRepository, 'findActiveByLocation')
-      .mockImplementation(traceFindBeds);
+    vi.spyOn(greenhouseRepository, 'findActiveByLocation').mockImplementation(
+      traceFindGreenhouses
+    );
+    vi.spyOn(bedRepository, 'findActiveByLocation').mockImplementation(
+      traceFindBeds
+    );
 
     await cascade.deleteContentsOf(location);
 
@@ -162,7 +166,7 @@ describe('LocationContentsCascade', () => {
       locationId: location.id
     });
     bedRepository.addToStorage(bed);
-    jest.spyOn(bedRepository, 'updateWithDiff').mockResolvedValue('written');
+    vi.spyOn(bedRepository, 'updateWithDiff').mockResolvedValue('written');
 
     const retryingUnitOfWork: UnitOfWork = {
       async run<T>(work: () => Promise<T>): Promise<T> {

@@ -158,7 +158,7 @@ describe('MongoOutboxRepository (integration)', () => {
 
   describe('empty batch', () => {
     it('issues no insert to the driver, inside or outside a transaction', async () => {
-      const insertMany = jest.spyOn(Collection.prototype, 'insertMany');
+      const insertMany = vi.spyOn(Collection.prototype, 'insertMany');
 
       try {
         await unitOfWork.run(() => outboxRepository.stage([]));

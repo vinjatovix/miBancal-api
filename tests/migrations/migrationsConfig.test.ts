@@ -5,20 +5,20 @@ import { config, database, up as migrationUp } from 'migrate-mongo';
 
 import migrations, { buildMigrationsConfig } from '../../migrations/index.js';
 
-jest.mock('node:fs', () => {
-  const actual = jest.requireActual<typeof import('node:fs')>('node:fs');
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
 
-  return { ...actual, readFileSync: jest.fn(actual.readFileSync) };
+  return { ...actual, readFileSync: vi.fn(actual.readFileSync) };
 });
 
-jest.mock('migrate-mongo', () => ({
-  config: { set: jest.fn() },
-  database: { connect: jest.fn() },
-  up: jest.fn()
+vi.mock('migrate-mongo', () => ({
+  config: { set: vi.fn() },
+  database: { connect: vi.fn() },
+  up: vi.fn()
 }));
 
-jest.mock('../../src/Contexts/shared/plugins/logger.plugin.js', () => ({
-  buildLogger: () => ({ info: jest.fn(), error: jest.fn() })
+vi.mock('../../src/Contexts/shared/plugins/logger.plugin.js', () => ({
+  buildLogger: () => ({ info: vi.fn(), error: vi.fn() })
 }));
 
 // eslint-disable-next-line sonarjs/super-linear-regex -- matches semantic-version segments in a bounded, first-party directory name; input is trusted and short
@@ -42,14 +42,14 @@ describe('migrations runner', () => {
       const { migrationsDir } = buildMigrationsConfig('mongodb://example');
 
       expect(migrationsDir).not.toMatch(VERSION_PATTERN);
-      expect(jest.mocked(readFileSync)).not.toHaveBeenCalledWith(
+      expect(vi.mocked(readFileSync)).not.toHaveBeenCalledWith(
         expect.stringContaining('package.json'),
         expect.anything()
       );
     });
 
     it('should be the config handed to migrate-mongo on import', () => {
-      expect(jest.mocked(config.set)).toHaveBeenCalledWith(
+      expect(vi.mocked(config.set)).toHaveBeenCalledWith(
         expect.objectContaining({
           migrationsDir: 'migrations/scripts',
           lockCollectionName: 'changelog_lock'
@@ -59,21 +59,21 @@ describe('migrations runner', () => {
   });
 
   describe('up', () => {
-    const close = jest.fn();
+    const close = vi.fn();
     let client: EventEmitter;
 
     beforeEach(() => {
       close.mockReset();
       close.mockResolvedValue(undefined);
       client = Object.assign(new EventEmitter(), { close });
-      jest.mocked(database.connect).mockResolvedValue({
+      vi.mocked(database.connect).mockResolvedValue({
         db: {},
         client
       } as unknown as Awaited<ReturnType<typeof database.connect>>);
     });
 
     it('should close the client only once no connection is in use', async () => {
-      jest.mocked(migrationUp).mockImplementationOnce(() => {
+      vi.mocked(migrationUp).mockImplementationOnce(() => {
         client.emit('connectionCheckOutStarted');
         return Promise.resolve(['a.js']);
       });
@@ -90,11 +90,9 @@ describe('migrations runner', () => {
     });
 
     it('should close the client and rethrow when a lock is in place', async () => {
-      jest
-        .mocked(migrationUp)
-        .mockRejectedValueOnce(
-          new Error('Could not migrate up, a lock is in place.')
-        );
+      vi.mocked(migrationUp).mockRejectedValueOnce(
+        new Error('Could not migrate up, a lock is in place.')
+      );
 
       const result = migrations.up();
 
@@ -103,7 +101,7 @@ describe('migrations runner', () => {
     });
 
     it('should close the client after applying the pending migrations', async () => {
-      jest.mocked(migrationUp).mockResolvedValueOnce(['a.js']);
+      vi.mocked(migrationUp).mockResolvedValueOnce(['a.js']);
 
       await migrations.up();
 
@@ -111,7 +109,7 @@ describe('migrations runner', () => {
     });
 
     it('should not abort start-up when closing the client fails', async () => {
-      jest.mocked(migrationUp).mockResolvedValueOnce(['a.js']);
+      vi.mocked(migrationUp).mockResolvedValueOnce(['a.js']);
       close.mockRejectedValueOnce(new Error('close failed'));
 
       const result = migrations.up();
@@ -120,11 +118,9 @@ describe('migrations runner', () => {
     });
 
     it('should rethrow the migration error when closing the client also fails', async () => {
-      jest
-        .mocked(migrationUp)
-        .mockRejectedValueOnce(
-          new Error('Could not migrate up, a lock is in place.')
-        );
+      vi.mocked(migrationUp).mockRejectedValueOnce(
+        new Error('Could not migrate up, a lock is in place.')
+      );
       close.mockRejectedValueOnce(new Error('close failed'));
 
       const result = migrations.up();

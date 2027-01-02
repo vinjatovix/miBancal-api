@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import type { QueryHistoryResult } from '../../../../../src/Contexts/Weather/History/application/useCases/QueryHistory.js';
 import { DailyWeatherRecord } from '../../../../../src/Contexts/Weather/History/domain/index.js';

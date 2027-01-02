@@ -238,7 +238,7 @@ describe('UndoReminderCompletion', () => {
   describe('when the editor loses the access before it is written', () => {
     const beforeWriting = (change: () => Promise<void> | void): void => {
       const run = unitOfWork.run.bind(unitOfWork);
-      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
         await change();
 
         return run(work);
@@ -283,13 +283,13 @@ describe('UndoReminderCompletion', () => {
   it('starts each attempt from what was stored', async () => {
     const { reminder, entry, next } = wateredBy(garden.owner.username);
     unitOfWork.retryWorkOnce();
-    const update = jest
+    const update = vi
       .spyOn(reminders, 'updateWithDiff')
       .mockResolvedValue('written');
-    const deleteReminder = jest
+    const deleteReminder = vi
       .spyOn(reminders, 'delete')
       .mockResolvedValue(true);
-    const deleteEntry = jest.spyOn(log, 'deleteOwned').mockResolvedValue(true);
+    const deleteEntry = vi.spyOn(log, 'deleteOwned').mockResolvedValue(true);
 
     const undone = await undo(reminder);
 

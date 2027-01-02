@@ -1020,7 +1020,7 @@ describe('CultivationLogEntry', () => {
     });
 
     it('announces nothing for a treatment refused for the category of its anomaly', () => {
-      const announce = jest.spyOn(AggregateRoot.prototype, 'record');
+      const announce = vi.spyOn(AggregateRoot.prototype, 'record');
 
       expect(
         domainErrorFields(() => recorded(BED_TREATMENT, 'disease'))
@@ -1246,7 +1246,7 @@ describe('CultivationLogEntry', () => {
   describe('finding the bed of work on a crop', () => {
     it('takes the bed the crop was in that day', () => {
       const bedOfThatDay = randomBedId();
-      const bedOn = jest.fn(() => bedOfThatDay);
+      const bedOn = vi.fn(() => bedOfThatDay);
       const reported = ReportedWork.create(
         CultivationLogEntryMother.input(CROP_WATERING),
         NOW
@@ -1271,8 +1271,8 @@ describe('CultivationLogEntry', () => {
 
     it('takes the destination of the move a transplant matches, whatever bed the crop ended that day in', () => {
       const details = CultivationLogEntryMother.detailsOf('transplant');
-      const bedOn = jest.fn();
-      const hasMoved = jest.fn(() => true);
+      const bedOn = vi.fn();
+      const hasMoved = vi.fn(() => true);
       const reported = ReportedWork.create(
         CultivationLogEntryMother.input(CROP_TRANSPLANT, { details }),
         NOW

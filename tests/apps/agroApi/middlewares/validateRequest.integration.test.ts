@@ -33,13 +33,13 @@ import {
 } from './fixtures/validationErrorContract.js';
 
 class MockAppLogger implements AppLogger {
-  debug = jest.fn();
-  info = jest.fn();
-  warn = jest.fn();
-  error = jest.fn();
+  debug = vi.fn();
+  info = vi.fn();
+  warn = vi.fn();
+  error = vi.fn();
 }
 
-// Enough to catch non-determinism without nearing Jest's 5s test timeout.
+// Enough to catch non-determinism without nearing the 5s test timeout.
 const REPEATED_CALLS = 20;
 
 type ErrorBody = { message: string; errors?: Record<string, string> };

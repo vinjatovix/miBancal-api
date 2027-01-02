@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { BedDeleted } from '../../../../../src/Contexts/Agro/Beds/domain/events/index.js';
 import type { EventBus } from '../../../../../src/Contexts/shared/application/eventBus/index.js';
 import type { OutboxRepository } from '../../../../../src/Contexts/shared/application/outbox/index.js';
@@ -14,19 +16,21 @@ const anEvent = (): DomainEvent =>
   });
 
 describe('OutboxEventBusAdapter', () => {
-  let stage: jest.Mock<Promise<void>, [DomainEvent[]]>;
-  let innerPublish: jest.Mock<Promise<void>, [DomainEvent[]]>;
-  let innerSubscribe: jest.Mock;
+  let stage: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
+  let innerPublish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
+  let innerSubscribe: Mock;
   let outboxRepository: OutboxRepository;
   let inProcessEventBus: EventBus;
   let adapter: OutboxEventBusAdapter;
 
   beforeEach(() => {
-    stage = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    innerPublish = jest
-      .fn<Promise<void>, [DomainEvent[]]>()
+    stage = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
       .mockResolvedValue();
-    innerSubscribe = jest.fn();
+    innerPublish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    innerSubscribe = vi.fn();
     outboxRepository = { stage };
     inProcessEventBus = { publish: innerPublish, subscribe: innerSubscribe };
     adapter = new OutboxEventBusAdapter({
@@ -76,7 +80,7 @@ describe('OutboxEventBusAdapter', () => {
 
   describe('subscribe', () => {
     it('delegates verbatim to the in-process bus', () => {
-      const handler = jest.fn();
+      const handler = vi.fn();
 
       adapter.subscribe('bed.deleted', handler);
 

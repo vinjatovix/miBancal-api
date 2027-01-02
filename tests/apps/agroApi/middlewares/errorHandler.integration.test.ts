@@ -6,10 +6,10 @@ import { errorHandler } from '../../../../src/apps/agroApi/middlewares/errorHand
 import type { AppLogger } from '../../../../src/Contexts/shared/plugins/index.js';
 
 class MockAppLogger implements AppLogger {
-  debug = jest.fn();
-  info = jest.fn();
-  warn = jest.fn();
-  error = jest.fn();
+  debug = vi.fn();
+  info = vi.fn();
+  warn = vi.fn();
+  error = vi.fn();
 }
 
 const BODY_LIMIT_BYTES = 1024;

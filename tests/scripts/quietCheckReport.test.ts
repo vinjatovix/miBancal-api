@@ -8,19 +8,16 @@ const manyLines = (count: number): string =>
 
 describe('highlightsOf', () => {
   it.each([
-    ['Jest', 'Tests:       12 passed, 12 total'],
     ['Vitest', '      Tests  12 passed (12)'],
     ['Cucumber', '3 scenarios (3 passed)'],
     ['unexpected stderr', 'stderr | tests/a.test.ts > warns']
   ])('keeps the summary line of %s', (_tool, line) => {
-    expect(highlightsOf(`PASS a.test.ts\n${line}\nDone`)).toEqual([
-      line.trim()
-    ]);
+    expect(highlightsOf(`✓ a.test.ts\n${line}\nDone`)).toEqual([line.trim()]);
   });
 
   it('reads coloured output', () => {
-    expect(highlightsOf('\u001B[1mTests:\u001B[22m 1 passed')).toEqual([
-      'Tests: 1 passed'
+    expect(highlightsOf('\u001B[1mTests\u001B[22m  1 passed')).toEqual([
+      'Tests  1 passed'
     ]);
   });
 });
@@ -29,7 +26,7 @@ describe('failureExcerptOf', () => {
   it('keeps the file and its errors and drops what passed', () => {
     const output = [
       '> eslint .',
-      'PASS a.test.ts',
+      ' ✓ |no-db| a.test.ts (3 tests) 5ms',
       '  ✓ adds (2 ms)',
       'a.ts    | 100 | 100 | 100 |',
       '/src/b.ts',

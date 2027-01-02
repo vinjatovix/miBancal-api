@@ -5,16 +5,16 @@ import { isAdmin } from '../../../../src/apps/agroApi/middlewares/isAdmin.js';
 
 describe('isAdmin middleware', () => {
   it('should delegate to EnsureAuthentication.isAdministrator', () => {
-    const next = jest.fn() as NextFunction;
+    const next = vi.fn() as NextFunction;
     const res = {} as Response;
 
-    const isAdminSpy = jest
+    const isAdminSpy = vi
       .spyOn(EnsureAuthentication, 'isAdministrator')
       .mockImplementation(() => undefined);
 
     const req = {
       container: {
-        resolve: jest.fn().mockReturnValue('logger')
+        resolve: vi.fn().mockReturnValue('logger')
       }
     } as unknown as Request & { container: AppContainer };
 

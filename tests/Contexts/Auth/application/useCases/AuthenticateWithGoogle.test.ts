@@ -67,8 +67,8 @@ describe('AuthenticateWithGoogle', () => {
   it('should verify the id token, resolve the Google identity and issue a token', async () => {
     const storedUser = UserMother.activeLinkedTo('google', 'google-sub-1');
     repository.setSearchByProviderResult(storedUser);
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
-    const openSpy = jest.spyOn(opener, 'open');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
+    const openSpy = vi.spyOn(opener, 'open');
 
     const token = await authenticateWithGoogle.run(request);
 
@@ -88,8 +88,8 @@ describe('AuthenticateWithGoogle', () => {
   });
 
   it('should refuse a terms version other than the current one before contacting Google or reading any account', async () => {
-    const searchByProviderSpy = jest.spyOn(repository, 'searchByProvider');
-    const searchSpy = jest.spyOn(repository, 'search');
+    const searchByProviderSpy = vi.spyOn(repository, 'searchByProvider');
+    const searchSpy = vi.spyOn(repository, 'search');
 
     const result = authenticateWithGoogle.run({
       ...request,
@@ -117,7 +117,7 @@ describe('AuthenticateWithGoogle', () => {
 
   it('should throw without resolving when the Google token is invalid', async () => {
     verifier.setPayload(null);
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
 
     await expect(authenticateWithGoogle.run(request)).rejects.toThrow(
       DomainUnauthorizedException
@@ -132,7 +132,7 @@ describe('AuthenticateWithGoogle', () => {
       email: 'google-user@aa.com',
       emailVerified: false
     });
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
 
     await expect(authenticateWithGoogle.run(request)).rejects.toThrow(
       DomainUnauthorizedException
@@ -145,7 +145,7 @@ describe('AuthenticateWithGoogle', () => {
     verifier.setFailure(
       new DomainServiceUnavailableException(GOOGLE_UNAVAILABLE_MESSAGE)
     );
-    const resolveSpy = jest.spyOn(resolver, 'resolve');
+    const resolveSpy = vi.spyOn(resolver, 'resolve');
 
     await expect(authenticateWithGoogle.run(request)).rejects.toThrow(
       DomainServiceUnavailableException

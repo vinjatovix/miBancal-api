@@ -8,19 +8,15 @@ import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/in
 import { random } from '../../../../shared/fixtures/random.js';
 
 describe('OrphanedCropSweeper', () => {
-  const findBedsWithOrphanedCrops = jest.fn<
-    Promise<readonly OrphanedCropBed[]>,
-    [Date]
-  >();
-  const markAllInBedAsRemoved = jest.fn<
-    Promise<number>,
-    [string, string, Date, string]
-  >();
+  const findBedsWithOrphanedCrops =
+    vi.fn<(...args: [Date]) => Promise<readonly OrphanedCropBed[]>>();
+  const markAllInBedAsRemoved =
+    vi.fn<(...args: [string, string, Date, string]) => Promise<number>>();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let sweeper: OrphanedCropSweeper;
@@ -36,7 +32,7 @@ describe('OrphanedCropSweeper', () => {
   });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     findBedsWithOrphanedCrops.mockResolvedValue([]);
     markAllInBedAsRemoved.mockResolvedValue(0);
 

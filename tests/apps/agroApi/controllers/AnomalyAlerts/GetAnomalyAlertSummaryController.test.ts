@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GetAnomalyAlertSummaryController } from '../../../../../src/apps/agroApi/controllers/AnomalyAlerts/GetAnomalyAlertSummaryController.js';
 import { getAnomalyAlertSummaryRequest } from '../../../../../src/apps/agroApi/controllers/AnomalyAlerts/requestSchemas.js';
@@ -87,7 +87,7 @@ describe('GetAnomalyAlertSummaryController', () => {
 
   it('forwards a failed read to the error handler', async () => {
     const failure = new DomainNotFoundException();
-    jest.spyOn(locations, 'findAllOwnedOrShared').mockRejectedValue(failure);
+    vi.spyOn(locations, 'findAllOwnedOrShared').mockRejectedValue(failure);
 
     const { next } = await read();
 

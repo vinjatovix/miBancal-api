@@ -133,7 +133,7 @@ describe('GetAnomalyBySlug', () => {
   it('serves a repeated public read from cache without re-querying', async () => {
     const view = AnomalyReadViewMother.base();
     repository.addToStorage(view);
-    const findActiveBySlug = jest.spyOn(repository, 'findActiveBySlug');
+    const findActiveBySlug = vi.spyOn(repository, 'findActiveBySlug');
 
     await useCase.execute(view.slug, undefined);
     await useCase.execute(view.slug, undefined);
@@ -188,7 +188,7 @@ describe('GetAnomalyBySlug', () => {
       const view = AnomalyReadViewMother.withRemedies();
       cache.seed(catalogSlugKey('anomalies', view.slug), view);
       remedyReader.givenSummaries(caldo);
-      const findActiveBySlug = jest.spyOn(repository, 'findActiveBySlug');
+      const findActiveBySlug = vi.spyOn(repository, 'findActiveBySlug');
 
       const result = await useCase.execute(view.slug, undefined, {
         include: ['remedies']

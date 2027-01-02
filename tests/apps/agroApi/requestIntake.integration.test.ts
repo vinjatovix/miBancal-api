@@ -159,11 +159,7 @@ describe('first steps of a request', () => {
   );
 
   it('should apply the general limit when no other limiter is given', async () => {
-    const environment = jest.replaceProperty(
-      process.env,
-      'NODE_ENV',
-      'production'
-    );
+    vi.stubEnv('NODE_ENV', 'production');
 
     try {
       await startWith({});
@@ -173,7 +169,7 @@ describe('first steps of a request', () => {
       expect(accepted.status).toBe(200);
       expect(accepted.headers['ratelimit-policy']).toBe('300;w=900');
     } finally {
-      environment.restore();
+      vi.unstubAllEnvs();
     }
   });
 

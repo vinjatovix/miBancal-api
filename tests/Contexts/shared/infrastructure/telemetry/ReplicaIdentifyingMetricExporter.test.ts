@@ -35,7 +35,7 @@ describe('ReplicaIdentifyingMetricExporter', () => {
       inner,
       replicaId,
       resourceFromAttributes
-    ).export(metrics, jest.fn());
+    ).export(metrics, vi.fn());
     const [batch] = inner.export.mock.calls[0] ?? [];
     if (batch === undefined) throw new TypeError('Nothing was exported');
     return batch;
@@ -62,7 +62,7 @@ describe('ReplicaIdentifyingMetricExporter', () => {
   });
 
   it('should hand the result back to the reader', () => {
-    const resultCallback = jest.fn();
+    const resultCallback = vi.fn();
 
     new ReplicaIdentifyingMetricExporter(
       inner,

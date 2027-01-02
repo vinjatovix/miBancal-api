@@ -23,21 +23,22 @@ import type * as LoggerPlugin from '../../../../src/Contexts/shared/plugins/logg
 import { getClientIp } from '../../../../src/shared/infrastructure/http/real-ip.js';
 import { random } from '../../../Contexts/shared/fixtures/random.js';
 import { closeServer, listenOnLoopback } from './fixtures/loopbackServer.js';
-import type * as RequestLoggerFakes from './fixtures/requestLoggerFakes.js';
 import {
   buildRecordingLogger,
   componentLogger,
   type RecordingLogger
 } from './fixtures/requestLoggerFakes.js';
 
-jest.mock('../../../../src/Contexts/shared/plugins/logger.plugin.js', () => ({
-  ...jest.requireActual<typeof LoggerPlugin>(
-    '../../../../src/Contexts/shared/plugins/logger.plugin.js'
-  ),
-  buildLogger: jest.requireActual<typeof RequestLoggerFakes>(
-    './fixtures/requestLoggerFakes.js'
-  ).componentLogger
-}));
+vi.mock(
+  '../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () => ({
+    ...(await vi.importActual<typeof LoggerPlugin>(
+      '../../../../src/Contexts/shared/plugins/logger.plugin.js'
+    )),
+    buildLogger: (await import('./fixtures/requestLoggerFakes.js'))
+      .componentLogger
+  })
+);
 
 const RATE_LIMIT_REACHED = 'Rate limit reached';
 const RATE_LIMITER = 'agro.rate_limiter';
@@ -609,7 +610,7 @@ describe('rate limit config', () => {
       logger.warn.mockImplementation(() => {
         throw new Error('transport down');
       });
-      const reachedErrorHandler = jest.fn();
+      const reachedErrorHandler = vi.fn();
       const app = appWith(
         createRegistrationLimiter({ skip: neverSkip, logger, max: 2 }),
         200

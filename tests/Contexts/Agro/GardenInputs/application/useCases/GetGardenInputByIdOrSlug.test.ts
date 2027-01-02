@@ -155,7 +155,7 @@ describe('GetGardenInputByIdOrSlug', () => {
   it('serves a repeated public read from cache without re-querying', async () => {
     const view = GardenInputReadViewMother.base();
     repository.addToStorage(view);
-    const findActiveBySlug = jest.spyOn(repository, 'findActiveBySlug');
+    const findActiveBySlug = vi.spyOn(repository, 'findActiveBySlug');
 
     await useCase.execute(view.slug, undefined);
     await useCase.execute(view.slug, undefined);

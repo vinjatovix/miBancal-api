@@ -8,13 +8,13 @@ import {
   type TestTracing
 } from '../telemetry/__fixtures__/testTracing.js';
 
-jest.setTimeout(45_000);
+vi.setConfig({ testTimeout: 45_000, hookTimeout: 45_000 });
 
 const noopLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const brokers = (process.env.KAFKA_BROKERS ?? 'localhost:9092')

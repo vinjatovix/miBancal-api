@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import type { ForecastView } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/GetForecast.js';
 import type { WeatherForecastDay } from '../../../../../src/Contexts/Weather/Forecast/domain/index.js';

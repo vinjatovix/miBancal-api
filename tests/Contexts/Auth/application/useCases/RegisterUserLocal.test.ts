@@ -24,14 +24,13 @@ import {
 } from '../../__mocks__/index.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
-import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 import { RegisterUserRequestMother } from '../mothers/RegisterUserRequestMother.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (await import('../__fixtures__/recordedLogger.js')).loggerPluginMock()
 );
 
 describe('RegisterUserLocal', () => {
@@ -74,8 +73,8 @@ describe('RegisterUserLocal', () => {
 
   describe('request rules', () => {
     it('should reject a weak password before hashing or any lookup', async () => {
-      const lookupSpy = jest.spyOn(repository, 'findByQuery');
-      const hashSpy = jest.spyOn(encrypter, 'hash');
+      const lookupSpy = vi.spyOn(repository, 'findByQuery');
+      const hashSpy = vi.spyOn(encrypter, 'hash');
 
       await expect(
         registerUser.run({
@@ -90,7 +89,7 @@ describe('RegisterUserLocal', () => {
     });
 
     it('should reject a mismatched confirmation before hashing', async () => {
-      const hashSpy = jest.spyOn(encrypter, 'hash');
+      const hashSpy = vi.spyOn(encrypter, 'hash');
 
       await expect(
         registerUser.run({
@@ -105,7 +104,7 @@ describe('RegisterUserLocal', () => {
     it('should reject an invalid username before any lookup, whatever the email', async () => {
       const request = RegisterUserRequestMother.random();
       storedFor(request, (email) => UserMother.active({ email }));
-      const lookupSpy = jest.spyOn(repository, 'findByQuery');
+      const lookupSpy = vi.spyOn(repository, 'findByQuery');
 
       await expect(
         registerUser.run({ ...request, username: 'ab' })
@@ -116,11 +115,11 @@ describe('RegisterUserLocal', () => {
 
     it('should hash the password before any lookup', async () => {
       const order: string[] = [];
-      jest.spyOn(encrypter, 'hash').mockImplementation(() => {
+      vi.spyOn(encrypter, 'hash').mockImplementation(() => {
         order.push('hash');
         return Promise.resolve(UserMother.randomPasswordHash().value);
       });
-      jest.spyOn(repository, 'findByQuery').mockImplementation(() => {
+      vi.spyOn(repository, 'findByQuery').mockImplementation(() => {
         order.push('lookup');
         return Promise.resolve([]);
       });
@@ -140,10 +139,10 @@ describe('RegisterUserLocal', () => {
     const expectRefusedBeforeAnyWork = async (
       request: RegisterUserRequest
     ): Promise<void> => {
-      const lookupSpy = jest.spyOn(repository, 'findByQuery');
-      const searchSpy = jest.spyOn(repository, 'search');
-      const hashSpy = jest.spyOn(encrypter, 'hash');
-      const createSpy = jest.spyOn(repository, 'create');
+      const lookupSpy = vi.spyOn(repository, 'findByQuery');
+      const searchSpy = vi.spyOn(repository, 'search');
+      const hashSpy = vi.spyOn(encrypter, 'hash');
+      const createSpy = vi.spyOn(repository, 'create');
 
       const result = registerUser.run(request);
 
@@ -320,7 +319,7 @@ describe('RegisterUserLocal', () => {
     it('should notify the owner of an active account and write nothing', async () => {
       const request = RegisterUserRequestMother.random();
       const owner = storedFor(request, (email) => UserMother.active({ email }));
-      const hashSpy = jest.spyOn(encrypter, 'hash');
+      const hashSpy = vi.spyOn(encrypter, 'hash');
 
       await expect(registerUser.run(request)).resolves.toBeUndefined();
 
@@ -333,7 +332,7 @@ describe('RegisterUserLocal', () => {
     it('should leave a pending account with a valid token alone', async () => {
       const request = RegisterUserRequestMother.random();
       storedFor(request, (email) => UserMother.pending({ email }));
-      const hashSpy = jest.spyOn(encrypter, 'hash');
+      const hashSpy = vi.spyOn(encrypter, 'hash');
 
       await expect(registerUser.run(request)).resolves.toBeUndefined();
 
@@ -358,18 +357,14 @@ describe('RegisterUserLocal', () => {
       async (_case, make) => {
         const request = RegisterUserRequestMother.random();
         const old = storedFor(request, make);
-        const deleteSpy = jest
+        const deleteSpy = vi
           .spyOn(repository, 'deleteIfReplaceable')
           .mockImplementation(
             unitOfWork.trace('delete', () => Promise.resolve(true))
           );
-        jest
-          .spyOn(repository, 'create')
-          .mockImplementation(
-            unitOfWork.trace('create', () =>
-              Promise.resolve('created' as const)
-            )
-          );
+        vi.spyOn(repository, 'create').mockImplementation(
+          unitOfWork.trace('create', () => Promise.resolve('created' as const))
+        );
 
         await expect(registerUser.run(request)).resolves.toBeUndefined();
 
@@ -404,7 +399,7 @@ describe('RegisterUserLocal', () => {
         UserMother.pendingExpired(new Date(), { email })
       );
       repository.setCreateOutcome('emailTaken');
-      const unitSpy = jest.spyOn(unitOfWork, 'run');
+      const unitSpy = vi.spyOn(unitOfWork, 'run');
 
       await expect(registerUser.run(request)).resolves.toBeUndefined();
 
@@ -418,7 +413,7 @@ describe('RegisterUserLocal', () => {
         UserMother.pendingExpired(new Date(), { email })
       );
       repository.setCreateOutcome('usernameTaken');
-      const unitSpy = jest.spyOn(unitOfWork, 'run');
+      const unitSpy = vi.spyOn(unitOfWork, 'run');
 
       const result = registerUser.run(request);
 
@@ -444,7 +439,7 @@ describe('RegisterUserLocal', () => {
         const request = RegisterUserRequestMother.random();
         const old = storedFor(request, make);
         repository.addToStorage(old);
-        const deleteSpy = jest.spyOn(repository, 'deleteIfReplaceable');
+        const deleteSpy = vi.spyOn(repository, 'deleteIfReplaceable');
 
         await expect(
           registerUser.run({ ...request, username: old.username.value })
@@ -514,7 +509,7 @@ describe('RegisterUserLocal', () => {
     it('should name a user registered again by id alone', async () => {
       const request = RegisterUserRequestMother.random();
       storedFor(request, (email) => UserMother.pendingWithoutToken({ email }));
-      jest.spyOn(repository, 'deleteIfReplaceable').mockResolvedValue(true);
+      vi.spyOn(repository, 'deleteIfReplaceable').mockResolvedValue(true);
 
       await registerUser.run(request);
 

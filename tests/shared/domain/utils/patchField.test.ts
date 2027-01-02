@@ -14,7 +14,7 @@ describe('patchField', () => {
 });
 
 describe('mergePatchField', () => {
-  const merge = jest.fn(
+  const merge = vi.fn(
     (change: number, current: number | undefined) => change + (current ?? 0)
   );
 

@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   createRequestLoggerMiddleware,
   REQUEST_ABORTED,
@@ -25,7 +27,7 @@ const CLOUDFLARE_WORKER = 'cloudflare.worker';
 
 type Handled = {
   logger: RecordingLogger;
-  next: jest.Mock;
+  next: Mock;
   response: FakeResponse;
 };
 
@@ -34,7 +36,7 @@ const handle = (
   response = buildFakeResponse()
 ): Handled => {
   const logger = buildRecordingLogger();
-  const next = jest.fn();
+  const next = vi.fn();
   createRequestLoggerMiddleware(logger)(
     request,
     asExpressResponse(response),

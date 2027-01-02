@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import {
   PlacePlantInstance,
@@ -14,6 +16,7 @@ import { CropSpatialService } from '../../../../../../src/Contexts/Agro/PlantIns
 import type { Plant } from '../../../../../../src/Contexts/Agro/Plants/domain/entities/Plant.js';
 import { randomSeedLotId } from '../../../../../../src/Contexts/Agro/SeedLots/domain/SeedLotId.js';
 import type { UserSessionInfo } from '../../../../../../src/Contexts/Auth/application/index.js';
+import type { EventBus } from '../../../../../../src/Contexts/shared/application/eventBus/index.js';
 import {
   DomainConflictException,
   DomainNotFoundException,
@@ -42,8 +45,8 @@ describe('crop use cases in a shared garden', () => {
   let plant: Plant;
   let plantRepository: PlantRepositoryMock;
   let seedLotLookup: SeedLotLookupMock;
-  let publish: jest.Mock;
-  let follow: jest.Mock;
+  let publish: Mock<EventBus['publish']>;
+  let follow: Mock;
   let cropStartLog: CropStartLogMock;
   let bed: Bed;
 
@@ -58,7 +61,7 @@ describe('crop use cases in a shared garden', () => {
     cropMoveLog: new CropMoveLogMock(),
     clock: () => new Date(),
     unitOfWork: new UnitOfWorkMock(),
-    eventBus: { publish, subscribe: jest.fn() }
+    eventBus: { publish, subscribe: vi.fn() }
   });
 
   const bedIn = (location = garden.shared): Bed =>
@@ -159,9 +162,8 @@ describe('crop use cases in a shared garden', () => {
     );
 
   const announcedOwners = (): string[] =>
-    publish.mock.calls.flatMap(
-      ([events]: [Array<{ payload: { ownerId: string } }>]) =>
-        events.map(({ payload }) => payload.ownerId)
+    publish.mock.calls.flatMap(([events]) =>
+      events.map(({ payload }) => (payload as { ownerId: string }).ownerId)
     );
 
   beforeEach(() => {
@@ -170,8 +172,8 @@ describe('crop use cases in a shared garden', () => {
     plantRepository = new PlantRepositoryMock();
     plantRepository.addToStorage(plant);
     seedLotLookup = new SeedLotLookupMock();
-    publish = jest.fn().mockResolvedValue(undefined);
-    follow = jest.fn().mockResolvedValue(undefined);
+    publish = vi.fn().mockResolvedValue(undefined);
+    follow = vi.fn().mockResolvedValue(undefined);
     cropStartLog = new CropStartLogMock();
     bed = bedIn();
   });

@@ -3,6 +3,7 @@ import {
   OAuth2Client,
   type TokenPayload
 } from 'google-auth-library';
+import type { MockInstance } from 'vitest';
 
 import { DomainServiceUnavailableException } from '../../../../src/Contexts/shared/domain/errors/index.js';
 import { GoogleIdTokenVerifierAdapter } from '../../../../src/Contexts/shared/plugins/index.js';
@@ -32,19 +33,15 @@ const ticketFor = (payload: Partial<TokenPayload>): LoginTicket =>
   });
 
 describe('GoogleIdTokenVerifierAdapter', () => {
-  let certsSpy: jest.SpiedFunction<
-    OAuth2Client['getFederatedSignonCertsAsync']
-  >;
-  let verifySpy: jest.SpiedFunction<
-    OAuth2Client['verifySignedJwtWithCertsAsync']
-  >;
+  let certsSpy: MockInstance<OAuth2Client['getFederatedSignonCertsAsync']>;
+  let verifySpy: MockInstance<OAuth2Client['verifySignedJwtWithCertsAsync']>;
   let adapter: GoogleIdTokenVerifierAdapter;
 
   beforeEach(() => {
-    certsSpy = jest
+    certsSpy = vi
       .spyOn(OAuth2Client.prototype, 'getFederatedSignonCertsAsync')
       .mockResolvedValue(CERTS_RESPONSE);
-    verifySpy = jest
+    verifySpy = vi
       .spyOn(OAuth2Client.prototype, 'verifySignedJwtWithCertsAsync')
       .mockResolvedValue(
         ticketFor(
@@ -60,7 +57,7 @@ describe('GoogleIdTokenVerifierAdapter', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('should answer the payload of a token Google signed for the client id', async () => {

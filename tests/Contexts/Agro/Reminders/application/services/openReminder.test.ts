@@ -177,7 +177,7 @@ describe('openReminder', () => {
 
     it('looks at no crop of a pending one nor of one for the whole bed', async () => {
       const bed = garden.addBed(garden.shared);
-      const inPlaces = jest.spyOn(garden.gardenAccess, 'cropsInOpenPlaces');
+      const inPlaces = vi.spyOn(garden.gardenAccess, 'cropsInOpenPlaces');
       const ofBed = ReminderMother.completed({
         userId: garden.owner.id,
         bedId: bed.id

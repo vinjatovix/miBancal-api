@@ -13,9 +13,9 @@ describe('CheckPlantLike', () => {
   };
 
   const buildMocks = () => {
-    const add = jest.fn();
-    const remove = jest.fn();
-    const find = jest.fn();
+    const add = vi.fn();
+    const remove = vi.fn();
+    const find = vi.fn();
     const plantLikeRepository = {
       add,
       remove,
