@@ -32,7 +32,3 @@ export const getMongoEnv = (): MongoEnv => {
   cachedMongoEnv ??= loadMongoEnv();
   return cachedMongoEnv;
 };
-
-export const resetMongoEnvCache = (): void => {
-  cachedMongoEnv = undefined;
-};

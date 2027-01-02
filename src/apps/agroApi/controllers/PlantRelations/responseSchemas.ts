@@ -31,8 +31,6 @@ export const plantSummaryResponseSchema = z.object({
     .nullable()
 });
 
-export type PlantSummaryResponse = z.output<typeof plantSummaryResponseSchema>;
-
 export const taxonomicSourceScopeResponseSchema = z.object({
   scope: z.enum(['plant', 'genus', 'family']),
   value: z.string().optional()
@@ -66,20 +64,6 @@ export const plantRelationResponseSchema = z.object({
 
 export type PlantRelationResponse = z.output<
   typeof plantRelationResponseSchema
->;
-
-export const paginatedPlantRelationsResponseSchema = z.object({
-  data: z.array(plantRelationResponseSchema),
-  pagination: z.object({
-    totalItems: z.number().int().min(0),
-    page: z.number().int().min(1),
-    limit: z.number().int().min(1),
-    totalPages: z.number().int().min(0)
-  })
-});
-
-export type PaginatedPlantRelationsResponse = z.output<
-  typeof paginatedPlantRelationsResponseSchema
 >;
 
 export const toPlantRelationResponse = (

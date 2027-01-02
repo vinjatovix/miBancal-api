@@ -23,5 +23,3 @@ export const checkPlantLikeRequest = {
   query: emptyQuery,
   body: emptyBody
 } satisfies RequestSchemas;
-
-export type PlantLikeParams = z.infer<typeof plantIdParamSchema>;

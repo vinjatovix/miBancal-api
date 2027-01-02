@@ -1,28 +1,23 @@
 [
   {
-    "id": "user_1",
+    "_id": "3f0c1a52-7d0e-4a51-9b1c-2f6f3d8a4e10",
     "email": "john.doe@example.com",
-    "usernaname": "John Doe",
-    "password": "passwordhash123",
+    "username": "johndoe",
     "emailValidated": true,
     "authMethods": [
       {
         "provider": "google",
-        "linkedAt": "2024-01-01T12:00:00Z",
-        "providerUserId": "google_user_123"
-      },
-      {
-        "provider": "local",
-        "linkedAt": "2024-01-01T12:00:00Z",
-        "passwordHash": "passwordhash123"
+        "linkedAt": "2026-12-01T09:00:00.000Z",
+        "providerUserId": "google-user-123"
       }
     ],
-    "roles": ["admin", "collaborator", "user"],
+    "roles": ["user"],
     "metadata": {
-      "createdAt": "2024-01-01T12:00:00Z",
-      "createdBy": "system",
-      "updatedAt": "2024-01-01T12:00:00Z",
-      "updatedBy": "system"
-    }
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "createdBy": "johndoe",
+      "updatedAt": "2026-12-01T09:00:00.000Z",
+      "updatedBy": "johndoe"
+    },
+    "version": 0
   }
 ]

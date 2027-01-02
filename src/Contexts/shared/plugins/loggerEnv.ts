@@ -22,7 +22,3 @@ export const getLoggerEnv = (): LoggerEnv => {
   cachedLoggerEnv ??= loadLoggerEnv();
   return cachedLoggerEnv;
 };
-
-export const resetLoggerEnvCache = (): void => {
-  cachedLoggerEnv = undefined;
-};

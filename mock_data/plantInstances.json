@@ -1,41 +1,45 @@
 [
   {
-    "id": "pi_1",
-    "userId": "user_1",
-    "plantId": "plant_calendula",
-
+    "_id": "0d9b3c61-2f84-4e17-8c5a-7b1e4d6f9a20",
+    "userId": "3f0c1a52-7d0e-4a51-9b1c-2f6f3d8a4e10",
+    "bedId": "a4c7e1f0-3b52-4d68-9e07-6f1d2b8c5a93",
+    "plantId": "1f2bb5a8-51a8-41ba-ae0b-a0c43e27155a",
     "position": {
-      "x": 50,
-      "y": 30
-    },
-
-    "growthStatus": "planted",
-    "instanceStatus": "active",
-
-    "plantedAt": "2026-03-10T09:00:00Z",
-    "removedAt": null,
-
-    "variety": "standard",
-    "notes": "Zona con bastante sol"
-  },
-
-  {
-    "id": "pi_2",
-    "userId": "user_1",
-    "plantId": "plant_calendula",
-
-    "position": {
-      "x": 120,
+      "x": 60,
       "y": 60
     },
-
-    "growthStatus": "growing",
     "instanceStatus": "active",
-
-    "plantedAt": "2026-03-12T09:00:00Z",
-    "removedAt": null,
-
-    "variety": null,
-    "notes": null
+    "growthStatus": "growing",
+    "sownAt": "2026-03-10",
+    "germinatedAt": "2026-03-19",
+    "variety": "Marmande",
+    "notes": "Zona con bastante sol",
+    "metadata": {
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "createdBy": "johndoe",
+      "updatedAt": "2026-12-01T09:00:00.000Z",
+      "updatedBy": "johndoe"
+    },
+    "version": 0
+  },
+  {
+    "_id": "e81f5a2d-6c40-4b93-a7d8-3e9c0b5f1d67",
+    "userId": "3f0c1a52-7d0e-4a51-9b1c-2f6f3d8a4e10",
+    "bedId": "a4c7e1f0-3b52-4d68-9e07-6f1d2b8c5a93",
+    "plantId": "7f8110ba-cb9e-440c-b26a-24db1a8db036",
+    "position": {
+      "x": 150,
+      "y": 60
+    },
+    "instanceStatus": "active",
+    "growthStatus": "seeded",
+    "sownAt": "2026-04-12",
+    "metadata": {
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "createdBy": "johndoe",
+      "updatedAt": "2026-12-01T09:00:00.000Z",
+      "updatedBy": "johndoe"
+    },
+    "version": 0
   }
 ]

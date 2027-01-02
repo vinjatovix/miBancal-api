@@ -1,36 +1,629 @@
 [
   {
-    "_id": "plant_calendula",
-
+    "_id": "bed8def6-27bb-4c56-8021-5138758782ca",
+    "deletedAt": null,
     "identity": {
       "name": {
-        "primary": "Caléndula",
-        "aliases": ["Maravilla"]
+        "primary": "lechuga",
+        "aliases": [
+          "lechuga común",
+          "iceberg",
+          "romana",
+          "lollo rossa",
+          "batavia",
+          "hoja de roble",
+          "lechuga mantequilla"
+        ]
       },
-      "family": "fam_asteraceae",
-      "scientificName": "Calendula officinalis"
+      "scientificName": "lactuca sativa",
+      "family": "c627776b-1daa-4527-8758-6b6a7f32aa45",
+      "genus": "Lactuca"
     },
-
+    "knowledge": {
+      "watering": {
+        "frequency": "daily",
+        "conditions": [
+          "mantener el suelo constantemente húmedo",
+          "bien drenado",
+          "evitar encharcamientos",
+          "riego ligero y frecuente"
+        ]
+      },
+      "light": {
+        "hoursMin": 4,
+        "type": "partial_shade",
+        "preference": "morning"
+      },
+      "pruning": [
+        {
+          "type": "harvest",
+          "intensity": "light",
+          "frequencyPerYear": 4,
+          "bestPractices": [
+            "cortar hojas exteriores dejando el centro para rebrote",
+            "cosechar por la mañana para mayor frescura",
+            "evitar dañar el cogollo central"
+          ],
+          "seasons": ["spring"]
+        }
+      ],
+      "propagation": {
+        "methods": {
+          "seed": {
+            "estimatedTimeWeeks": {
+              "min": 1,
+              "max": 2
+            },
+            "bestPractices": [
+              "sembrar en semillero o directamente",
+              "no cubrir la semilla si requiere luz para germinar",
+              "mantener temperatura de 15-20°C"
+            ],
+            "seasons": ["spring"]
+          }
+        }
+      },
+      "ecology": {
+        "strategicBenefits": [
+          "alto contenido en vitamina A y potasio",
+          "valor hidratante por su alto contenido en agua",
+          "ideal para ensaladas y cuarta gama",
+          "cultivo de rápido crecimiento"
+        ]
+      },
+      "resources": [
+        {
+          "type": "image",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7b/Lactuca_sativa_%27Ashbrook%27.jpg/960px-Lactuca_sativa_%27Ashbrook%27.jpg",
+          "title": "Lactuca sativa 'Ashbrook'",
+          "source": "Wikimedia Commons"
+        }
+      ],
+      "notes": [
+        "todas las partes son comestibles, aunque el cogollo es la parte principal",
+        "el látex blanco (lactucarium) puede causar amargor si se espiga",
+        "sensible al espigado por altas temperaturas y días largos",
+        "no almacenar con frutas que emitan etileno (manzanas, plátanos)"
+      ],
+      "soil": {
+        "ph": {
+          "min": 6.7,
+          "max": 7.4
+        },
+        "availableDepthCm": {
+          "min": 20,
+          "max": 30
+        }
+      },
+      "rootSystem": {
+        "type": "taproot",
+        "depthCm": {
+          "min": 15,
+          "max": 25
+        },
+        "spreadCm": {
+          "min": 15,
+          "max": 20
+        }
+      }
+    },
+    "metadata": {
+      "createdAt": "2026-05-26T23:23:03.904Z",
+      "createdBy": "admin",
+      "updatedAt": "2026-11-30T13:47:25.375Z",
+      "updatedBy": "admin"
+    },
+    "phenology": {
+      "sowing": {
+        "seedsPerHole": {
+          "min": 2,
+          "max": 4
+        },
+        "germinationDays": {
+          "min": 5,
+          "max": 10
+        },
+        "months": [1, 2, 3, 4, 9, 10, 11],
+        "methods": {
+          "direct": {
+            "depthCm": {
+              "min": 0.5,
+              "max": 1
+            }
+          }
+        }
+      },
+      "flowering": {
+        "months": [5, 6, 7],
+        "pollination": {
+          "types": ["insect"],
+          "agents": ["abejas", "moscas"]
+        }
+      },
+      "harvest": {
+        "months": [2, 3, 4, 5, 6, 10, 11, 12],
+        "description": "se recolectan las hojas individuales o el cogollo completo cuando está firme al tacto. Es fundamental cosechar antes del espigado para evitar amargor"
+      },
+      "thermal": {
+        "baseTemperature": 4.5,
+        "upperCutoff": 28,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1133,
+            "fromEvent": "sowing",
+            "description": "Standard mid-season cultivar (iceberg and romaine, fall plantings), ~83 days equivalent"
+          }
+        ],
+        "sources": [
+          "French, A.N., Sanchez, C.A., Hunsaker, D.J., Anderson, R.G., Saber, M.N., Wisniewski, E.H. (2024). Lettuce evapotranspiration and crop coefficients using eddy covariance and remote sensing observations. Irrigation Science 42, 1245–1272, doi:10.1007/s00271-024-00921-x (CC BY): 12 commercial direct-seeded iceberg and romaine sites in Yuma, Arizona, 2016–2020; single-sine method with horizontal cutoff, thresholds 4.5 °C and 28 °C; cumulative GDD from day of planting to first harvest averaged 1133 ± 87 °C·day, 83 ± 14 days to maturity."
+        ]
+      }
+    },
+    "status": "ACTIVE",
     "traits": {
-      "lifecycle": "perennial",
-
+      "lifecycle": "annual",
       "size": {
         "height": {
-          "min": 30,
-          "max": 60
+          "min": 15,
+          "max": 30
         },
         "spread": {
           "min": 20,
           "max": 40
         }
       },
-
       "spacingCm": {
         "min": 20,
         "max": 30
+      },
+      "ecological": {
+        "edible": true,
+        "toxic": false,
+        "toxicityNotes": "La planta madura (espigada) es ligeramente tóxica por su látex; las hojas en su punto de cosecha se comen sin problema."
       }
     },
-
+    "slug": "lactuca-sativa",
+    "version": 4,
+    "likesCount": 0,
+    "anomalies": [
+      "asurado-del-borde-foliar",
+      "botrytis",
+      "gusanos-de-alambre",
+      "mildiu-de-la-lechuga",
+      "minador-de-hojas",
+      "mosca-blanca-del-tabaco",
+      "nematodos",
+      "oidio-de-la-lechuga",
+      "orugas-defoliadoras",
+      "pulgones",
+      "rhizoctonia-solani",
+      "sclerotinia-sclerotiorum",
+      "septoriosis-de-la-lechuga",
+      "trips",
+      "virosis"
+    ]
+  },
+  {
+    "_id": "7f8110ba-cb9e-440c-b26a-24db1a8db036",
+    "deletedAt": null,
+    "identity": {
+      "name": {
+        "primary": "albahaca",
+        "aliases": ["basilico", "hierba real", "albahaca dulce"]
+      },
+      "scientificName": "ocimum basilicum",
+      "family": "9215b3c5-9f4b-4504-9920-606f0e5eac55",
+      "genus": "Ocimum"
+    },
+    "knowledge": {
+      "watering": {
+        "frequency": "weekly",
+        "conditions": [
+          "Riego frecuente, mantener el sustrato húmedo pero sin encharcar",
+          "Evitar mojar las hojas",
+          "Aumentar la frecuencia en verano"
+        ]
+      },
+      "light": {
+        "hoursMin": 6,
+        "type": "full_sun",
+        "preference": "all_day"
+      },
+      "propagation": {
+        "methods": {
+          "seed": {
+            "bestPractices": [
+              "Siembra directa o en semillero",
+              "Germinación en 5-10 días a 18-25°C",
+              "Espaciar 30-60 cm entre plantas"
+            ],
+            "seasons": ["spring"]
+          }
+        }
+      },
+      "ecology": {
+        "strategicBenefits": [
+          "Atracción de polinizadores",
+          "Repelente natural de pulgón y mosquitos",
+          "Compatible con tomate, pimiento, berenjena"
+        ]
+      },
+      "resources": [
+        {
+          "type": "image",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ce/Ocimum_basilicum_flower.JPG/960px-Ocimum_basilicum_flower.JPG"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=nnwMHbuLM4I"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=WeKKqspYByo"
+        },
+        {
+          "type": "video",
+          "url": "https://youtu.be/a1MOu_vHOsQ?si=MZGtFIJvA3csvrZF"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=YAn-lSYFGfs"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=6u6TuI098a4"
+        },
+        {
+          "type": "video",
+          "url": "https://youtu.be/uAQNxtqbHXg"
+        },
+        {
+          "type": "article",
+          "url": "https://www.mundohuerto.com/cultivos/albahaca"
+        }
+      ],
+      "notes": [
+        "Planta herbácea anual aromática",
+        "Hojas verdes brillantes, ovaladas y de aroma intenso",
+        "Suelo fértil, bien drenado y rico en materia orgánica",
+        "pH óptimo: 6.0 - 7.0",
+        "Temperatura ideal: 18-25°C; no tolera heladas",
+        "Plagas comunes: pulgón, mosca blanca, trips",
+        "Enfermedades: oídio, moho gris",
+        "Pinzar regularmente para fomentar un crecimiento arbustivo",
+        "Usos: culinario (pesto, ensaladas, guisos), medicinal (digestivo, antiinflamatorio)"
+      ],
+      "soil": {
+        "ph": {
+          "min": 6,
+          "max": 7
+        },
+        "availableDepthCm": {
+          "min": 15,
+          "max": 20
+        }
+      },
+      "rootSystem": {
+        "type": "fibrous",
+        "depthCm": {
+          "min": 15,
+          "max": 20
+        },
+        "spreadCm": {
+          "min": 30,
+          "max": 60
+        }
+      }
+    },
+    "metadata": {
+      "createdAt": "2026-05-20T17:21:55.367Z",
+      "createdBy": "admin",
+      "updatedAt": "2026-11-30T13:47:29.440Z",
+      "updatedBy": "admin"
+    },
+    "phenology": {
+      "sowing": {
+        "seedsPerHole": {
+          "min": 1,
+          "max": 1
+        },
+        "germinationDays": {
+          "min": 5,
+          "max": 10
+        },
+        "months": [3, 4, 5],
+        "methods": {
+          "direct": {
+            "depthCm": {
+              "min": 0.5,
+              "max": 1
+            }
+          }
+        }
+      },
+      "flowering": {
+        "months": [6, 7, 8, 9],
+        "pollination": {
+          "types": ["insect"],
+          "agents": ["abejas"]
+        }
+      },
+      "harvest": {
+        "months": [5, 6, 7, 8, 9, 10],
+        "description": "Cosecha escalonada de tallos y hojas, preferiblemente por la mañana. Cortar justo por encima de un par de hojas para estimular la ramificación. Evitar la floración para mantener el sabor de las hojas."
+      },
+      "thermal": {
+        "baseTemperature": 10.9,
+        "milestones": [
+          {
+            "milestone": "flowering",
+            "targetGdd": 603,
+            "fromEvent": "transplant",
+            "description": "Transplant of rooted cuttings ('Lampião') to the start of flowering, one season. Pick leaves before this point",
+            "approximate": true
+          }
+        ],
+        "sources": [
+          "Marques, P.A.A., José, J.V., Rocha, H.S., Fraga Júnior, E.F., Soares, D.A., Duarte, S.N. (2015). Consumo hídrico do manjericão por meio de lisímetro de drenagem. Irriga 20(4):745–761: Tabela 2, first period (degree days with Tb 10.9 °C: phases I, II and III, 1–55 days after transplanting, 272.45 + 178.18 + 152.41 = 603.04 °C·day before phase IV, start of flowering to harvest). Sum computed here. Piracicaba, Brazil, 2013."
+        ]
+      }
+    },
+    "status": "ACTIVE",
+    "traits": {
+      "lifecycle": "annual",
+      "size": {
+        "height": {
+          "min": 30,
+          "max": 60
+        },
+        "spread": {
+          "min": 30,
+          "max": 60
+        }
+      },
+      "spacingCm": {
+        "min": 30,
+        "max": 60
+      },
+      "ecological": {
+        "edible": true,
+        "toxic": false,
+        "toxicityNotes": "Su aceite esencial contiene estragol, potencialmente cancerígeno: no tomarlo en el embarazo ni dar aceite de albahaca a niños. Uso culinario normal sin problema."
+      }
+    },
+    "slug": "ocimum-basilicum",
+    "version": 5,
+    "likesCount": 0,
+    "anomalies": [
+      "botrytis",
+      "fusarium",
+      "mosca-blanca-del-tabaco",
+      "nematodos",
+      "rhizoctonia-solani"
+    ]
+  },
+  {
+    "_id": "1f2bb5a8-51a8-41ba-ae0b-a0c43e27155a",
+    "identity": {
+      "name": {
+        "primary": "tomate",
+        "aliases": [
+          "tomatera",
+          "jitomate",
+          "pomo de oro",
+          "manzana de oro",
+          "pomidoro",
+          "tomate común",
+          "tomate rojo",
+          "tomate hortícola"
+        ]
+      },
+      "scientificName": "solanum lycopersicum",
+      "family": "e80fd11b-39a4-4bee-80d7-6ccf371a5ae8",
+      "genus": "Solanum"
+    },
+    "knowledge": {
+      "watering": {
+        "frequency": "daily",
+        "conditions": [
+          "mantener suelo constantemente húmedo pero sin encharcar",
+          "regar en la base evitando mojar follaje",
+          "aumentar frecuencia en floración y fructificación",
+          "reducir ligeramente antes de cosecha para concentrar sabores",
+          "usar riego por goteo recomendado"
+        ]
+      },
+      "light": {
+        "hoursMin": 6,
+        "type": "full_sun",
+        "preference": "all_day"
+      },
+      "propagation": {
+        "methods": {
+          "seed": {
+            "estimatedTimeWeeks": {
+              "min": 1,
+              "max": 2
+            },
+            "bestPractices": [
+              "sembrar en semillero protegido a 20-25°c",
+              "mantener humedad constante hasta germinación",
+              "trasplantar cuando tengan 4-6 hojas verdaderas",
+              "endurecer plántulas antes de trasplante definitivo",
+              "las semillas pueden guardarse 4-6 años con viabilidad"
+            ],
+            "seasons": ["spring"]
+          },
+          "cutting": {
+            "estimatedTimeWeeks": {
+              "min": 2,
+              "max": 3
+            },
+            "bestPractices": [
+              "usar esquejes de brotes laterales sanos de 10-15 cm",
+              "eliminar hojas inferiores y dejar 2-3 superiores",
+              "colocar en agua o medio húmedo hasta enraizar",
+              "aplicar hormona de enraizamiento opcional",
+              "mantener en lugar luminoso sin sol directo"
+            ],
+            "seasons": ["summer"]
+          }
+        }
+      },
+      "ecology": {
+        "strategicBenefits": [
+          "cultivo clave para huertos familiares y seguridad alimentaria",
+          "alto valor nutricional (licopeno, vitaminas a, c, k)",
+          "atrae polinizadores beneficiosos (abejorros)",
+          "compatible con asociación de cultivos (albahaca, cebolla, zanahoria)",
+          "residuos de poda compostables para reciclaje de nutrientes"
+        ]
+      },
+      "resources": [
+        {
+          "type": "article",
+          "url": "https://www.mundohuerto.com/cultivos/tomate",
+          "title": "cultivo de tomate: guía completa de siembra, cuidados y cosecha",
+          "source": "mundohuerto"
+        },
+        {
+          "type": "image",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7e/Solanum_lycopersicum_by_Danny_S._-_002.JPG/960px-Solanum_lycopersicum_by_Danny_S._-_002.JPG",
+          "title": "Solanum lycopersicum en flor y fruto",
+          "source": "wikimedia commons"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=8KMlW7a_bWw",
+          "title": "GARDANDO SEMENTES DE TOMATE 🌱🍅 || {NUSKA}",
+          "source": "youtube"
+        },
+        {
+          "type": "video",
+          "url": "https://youtu.be/QYGGrklhRh8",
+          "title": "Como Plantar Tomates || Huerto Organico || La Huertina De Toni",
+          "source": "youtube"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=7GjK5RtO2RA",
+          "title": "Evitar problemas en la cosecha de tomates",
+          "source": "youtube"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=7tAhmGrV86A",
+          "title": "Como CLONAR Una Planta De Tomate PASO A PASO Por Esqueje GUÍA FÁCIL!!! || La Huertina De Toni",
+          "source": "youtube"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=17hOvyVHgi8",
+          "title": "Guía y tutorado del tomate",
+          "source": "youtube"
+        },
+        {
+          "type": "video",
+          "url": "https://www.youtube.com/watch?v=s8mF1SeH5ks",
+          "title": "Te explico TODO SOBRE EL BANCAL ENSALADA: cultiva lechuga, tomate y cebolla juntos || en20metros ",
+          "source": "youtube"
+        },
+        {
+          "type": "article",
+          "url": "https://www.jardineriaon.com/solanum-lycopersicum.html",
+          "title": "Solanum lycopersicum: cultivo, variedades y cuidados",
+          "source": "jardineria on"
+        },
+        {
+          "type": "article",
+          "url": "https://es.wikipedia.org/wiki/Solanum_lycopersicum",
+          "title": "Solanum lycopersicum - Wikipedia",
+          "source": "es.wikipedia.org"
+        },
+        {
+          "type": "article",
+          "url": "https://pfaf.org/user/Plant.aspx?LatinName=Solanum+lycopersicum",
+          "title": "Solanum lycopersicum Tomato - PFAF Plant Database",
+          "source": "pfaf"
+        },
+        {
+          "type": "article",
+          "url": "https://conecte.es/index.php/es/plantas/2133-solanum-lycopersicum",
+          "title": "Solanum lycopersicum - CONECT-e",
+          "source": "conecte.es"
+        },
+        {
+          "type": "article",
+          "url": "https://pfaf.org/user/Plant.aspx?LatinName=Tagetes+minuta",
+          "title": "Tagetes minuta Stinking Roger - PFAF Plant Database & Nematicidal Properties",
+          "source": "PFAF"
+        }
+      ],
+      "notes": [
+        "las hojas y tallos son tóxicos por contener tomatina y otros alcaloides",
+        "evitar plantar cerca de nogales (juglone afecta crecimiento)",
+        "rotar cultivo cada 3-4 años para prevenir enfermedades del suelo",
+        "sensible a heladas, proteger si temperaturas bajan de 10°c",
+        "las variedades indeterminadas requieren tutores y poda constante",
+        "la polinización por abejorros mejora significativamente cuajado y calidad de frutos",
+        "no plantar después de patatas, berenjenas o pimientos (misma familia)",
+        "el exceso de nitrógeno reduce fructificación y aumenta follaje"
+      ],
+      "soil": {
+        "ph": {
+          "min": 6,
+          "max": 7
+        },
+        "availableDepthCm": {
+          "min": 40,
+          "max": 60
+        }
+      },
+      "rootSystem": {
+        "type": "fibrous",
+        "depthCm": {
+          "min": 30,
+          "max": 60
+        },
+        "spreadCm": {
+          "min": 40,
+          "max": 80
+        }
+      },
+      "pruning": [
+        {
+          "type": "maintenance",
+          "intensity": "moderate",
+          "frequencyPerYear": 12,
+          "bestPractices": [
+            "eliminar chupones (brotes axilares) cada 1-2 semanas",
+            "podar hojas inferiores que toquen el suelo",
+            "eliminar hojas amarillas o enfermas inmediatamente",
+            "realizar poda de formación para guiar crecimiento vertical",
+            "evitar podar en días húmedos para prevenir enfermedades fúngicas"
+          ],
+          "seasons": ["summer"]
+        },
+        {
+          "type": "shaping",
+          "intensity": "light",
+          "frequencyPerYear": 3,
+          "bestPractices": [
+            "guiar tallo principal con tutores o espalderas",
+            "atar suavemente con material flexible",
+            "ajudar sujeciones conforme crece la planta"
+          ],
+          "seasons": ["spring"]
+        }
+      ]
+    },
+    "metadata": {
+      "createdAt": "2026-05-20T13:51:27.393Z",
+      "createdBy": "admin",
+      "updatedAt": "2026-11-30T13:41:18.452Z",
+      "updatedBy": "admin"
+    },
     "phenology": {
       "sowing": {
         "seedsPerHole": {
@@ -41,12 +634,12 @@
           "min": 7,
           "max": 14
         },
-        "months": [3, 4, 5, 6],
+        "months": [1, 2, 3, 4, 5],
         "methods": {
           "direct": {
             "depthCm": {
-              "min": 1,
-              "max": 2
+              "min": 0.5,
+              "max": 1
             }
           },
           "starter": {
@@ -57,137 +650,84 @@
           }
         }
       },
-
       "flowering": {
-        "months": [4, 5, 6, 7, 8, 9, 10],
+        "months": [6, 7, 8, 9],
         "pollination": {
-          "types": ["insect"],
-          "agents": ["bees", "butterflies"]
+          "types": ["self", "wind", "insect"],
+          "agents": ["abejorros"]
         }
       },
-
       "harvest": {
-        "months": [5, 6, 7, 8, 9, 10],
-        "description": "Harvest flowers when fully open and dry on plant."
+        "months": [7, 8, 9, 10],
+        "description": "Cosecha cuando el tomate coge color. Evitar maduración completa en planta para prevenir rajado."
+      },
+      "thermal": {
+        "baseTemperature": 7.2,
+        "upperCutoff": 33.3,
+        "milestones": [
+          {
+            "milestone": "harvest",
+            "targetGdd": 1094,
+            "fromEvent": "transplant",
+            "description": "Standard mid-season cultivar (Big Beef), ~84 days equivalent"
+          }
+        ],
+        "sources": [
+          "Andrews, N., Coop, L., Stoven, H., Noordijk, H., Heinrich, A. (2021). Vegetable degree-day models: An introduction for farmers and gardeners. Oregon State University Extension Service, EM 9305, Table 6 (tomato, cv. Big Beef, transplanted at three to five true leaves): lower threshold 45 °F, upper threshold 92 °F, single sine with horizontal cutoff; harvest 1970 °F·day and 84 observed days from transplant to first ripe harvest. Converted from °F."
+        ]
       }
     },
-
-    "knowledge": {
-      "soil": {
-        "ph": {
-          "min": 6.0,
-          "max": 7.5
-        },
-        "availableDepthCm": {
-          "min": 15,
-          "max": 30
-        }
-      },
-
-      "rootSystem": {
-        "type": "taproot",
-        "depthCm": {
-          "min": 20,
-          "max": 50
-        },
-        "spreadCm": {
-          "min": 10,
-          "max": 25
-        }
-      },
-
-      "watering": {
-        "frequency": "weekly",
-        "amountMm": 25,
-        "conditions": ["no_rain"]
-      },
-
-      "light": {
-        "hoursMin": 6,
-        "type": "full_sun",
-        "preference": "morning"
-      },
-
-      "pruning": [
-        {
-          "type": "maintenance",
-          "intensity": "light",
-          "seasons": ["spring"],
-          "frequencyPerYear": 2,
-          "bestPractices": [
-            "Remove wilted flowers",
-            "Encourage continuous blooming"
-          ]
-        }
-      ],
-
-      "propagation": {
-        "methods": {
-          "seeds": {
-            "seasons": ["spring"],
-            "estimatedTimeWeeks": {
-              "min": 1,
-              "max": 2
-            },
-            "bestPractices": [
-              "Sow directly in place",
-              "Keep soil moist during germination"
-            ]
-          },
-          "cuttings": {
-            "seasons": ["spring"],
-            "estimatedTimeWeeks": {
-              "min": 3,
-              "max": 5
-            },
-            "bestPractices": ["Use semi-hardwood cuttings", "Maintain humidity"]
-          }
-        }
-      },
-
-      "ecology": {
-        "strategicBenefits": [
-          "attr_pollinator",
-          "trap_crop",
-          "nematode_control"
-        ]
-      },
-
-      "resources": [
-        {
-          "type": "image",
-          "url": "https://example.com/calendula.jpg",
-          "title": "Caléndula en flor",
-          "source": "system",
-          "tags": ["flower", "reference"]
-        },
-        {
-          "type": "article",
-          "url": "https://example.com/calendula-care",
-          "title": "Guía de cultivo de caléndula",
-          "source": "system",
-          "tags": ["care", "guide"]
-        },
-        {
-          "type": "video",
-          "url": "https://example.com/calendula-video",
-          "title": "Cultivo paso a paso",
-          "source": "system",
-          "tags": ["tutorial"]
-        }
-      ],
-
-      "notes": ["Self-sows easily", "May require thinning after germination"]
-    },
-
-    "metadata": {
-      "createdAt": "2026-04-18T10:00:00Z",
-      "createdBy": "system",
-      "updatedAt": "2026-04-18T10:00:00Z",
-      "updatedBy": "system"
-    },
-
     "status": "ACTIVE",
-    "deletedAt": null
+    "traits": {
+      "lifecycle": "annual",
+      "size": {
+        "height": {
+          "min": 50,
+          "max": 250
+        },
+        "spread": {
+          "min": 40,
+          "max": 80
+        }
+      },
+      "spacingCm": {
+        "min": 50,
+        "max": 80
+      },
+      "ecological": {
+        "edible": true,
+        "toxic": true,
+        "toxicityNotes": "Todas las partes verdes (hojas, tallos, frutos verdes) son venenosas por sus alcaloides. El fruto maduro se come."
+      }
+    },
+    "slug": "solanum-lycopersicum",
+    "version": 5,
+    "likesCount": 0,
+    "anomalies": [
+      "alternaria",
+      "arana-roja",
+      "botrytis",
+      "escarabajo-de-la-patata",
+      "fusarium",
+      "mancha-bacteriana",
+      "mildiu",
+      "minador-de-hojas",
+      "mosca-blanca-de-los-invernaderos",
+      "mosca-blanca-del-tabaco",
+      "nematodos",
+      "oidiopsis",
+      "orugas-defoliadoras",
+      "peca-bacteriana",
+      "phytophthora",
+      "podredumbre-apical",
+      "pulgones",
+      "rhizoctonia-solani",
+      "sclerotinia-sclerotiorum",
+      "septoriosis",
+      "trips",
+      "tuta-absoluta",
+      "verticilium",
+      "virosis"
+    ]
   }
 ]

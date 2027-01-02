@@ -1,25 +1,127 @@
-{
-  "_id": "89db1b59-37db-4a0f-bbb3-5a011d4b63e2",
-  "slug": "asteraceae",
-  "name": "asteraceae",
-  "aliases": ["compositae"],
-  "scientificName": "asteraceae",
-  "shortDescription": "Large family of flowering plants",
-  "highlights": [
-    "Una de las familias más grandes",
-    "Inflorescencias en capítulo",
-    "Amplia distribución global"
-  ],
-  "extra": {
-    "order": "Asterales",
-    "distribution": "Cosmopolitan",
-    "speciesCount": 32000,
-    "subfamilies": ["Asteroideae", "Cichorioideae", "Carduoideae"]
+[
+  {
+    "_id": "c627776b-1daa-4527-8758-6b6a7f32aa45",
+    "aliases": [
+      "compuestas",
+      "familia del girasol",
+      "familia de la margarita",
+      "familia de la alcachofa"
+    ],
+    "extra": {
+      "order": "Asterales",
+      "subfamilies": [
+        "Asteroideae",
+        "Cichorioideae",
+        "Carduoideae",
+        "Mutisioideae",
+        "Barnadesioideae",
+        "Hecastocleidoideae",
+        "Gymnarrhenoideae"
+      ],
+      "distribution": "Distribuida globalmente, presente en casi todos los continentes y ecosistemas, desde desiertos hasta zonas montañosas y regiones templadas, excepto en la Antártida.",
+      "speciesCount": 23600
+    },
+    "highlights": [
+      "Es la familia de plantas con flores más grande del mundo, con más de 23.000 especies y alrededor de 1.600 géneros.",
+      "Sus inflorescencias, llamadas capítulos, agrupan muchas flores pequeñas (flósculos y/o lígulas) sobre un receptáculo común, rodeadas por un involucro de brácteas, lo que crea la apariencia de una flor única.",
+      "Incluye especies de gran valor económico como el girasol (Helianthus annuus), la alcachofa (Cynara scolymus), la lechuga (Lactuca sativa), la estevia (Stevia rebaudiana) y numerosas ornamentales como dalias, crisantemos y margaritas.",
+      "La familia se divide en varias subfamilias, siendo Asteroideae la más grande y diversa, seguida por Cichorioideae y Carduoideae, basadas en morfología floral y análisis moleculares."
+    ],
+    "metadata": {
+      "createdAt": "2026-05-20T11:00:47.642Z",
+      "createdBy": "admin",
+      "updatedAt": "2026-05-20T11:00:47.642Z",
+      "updatedBy": "admin"
+    },
+    "name": "asteráceas",
+    "scientificName": "asteraceae",
+    "shortDescription": "Familia de plantas angiospermas, mayormente herbáceas, caracterizada por sus inflorescencias en capítulos que simulan una sola flor. Es la familia más diversa de plantas con flores, con amplia distribución global y gran importancia ecológica, económica y ornamental.",
+    "slug": "asteraceae",
+    "version": 0
   },
-  "metadata": {
-    "createdAt": "2024-01-01T00:00:00Z",
-    "updatedAt": "2024-01-01T00:00:00Z",
-    "createdBy": "admin",
-    "updatedBy": "admin"
+  {
+    "_id": "9215b3c5-9f4b-4504-9920-606f0e5eac55",
+    "aliases": [
+      "labiadas",
+      "familia de la menta",
+      "familia del tomillo",
+      "familia de la salvia"
+    ],
+    "extra": {
+      "order": "lamiales",
+      "subfamilies": [
+        "nepetoideae",
+        "lamioideae",
+        "ajugoideae",
+        "viticoideae",
+        "scutellarioideae",
+        "prostantheroideae",
+        "symphorematoideae",
+        "callicarpoideae",
+        "cymarioideae",
+        "peronematoideae",
+        "premnoideae",
+        "teucrioideae"
+      ],
+      "distribution": "Distribuida globalmente, con mayor diversidad en regiones templadas y subtropicales, especialmente en el Mediterráneo, el suroeste de Asia y América tropical.",
+      "speciesCount": 7530
+    },
+    "highlights": [
+      "Presenta tallos típicamente cuadrangulares y hojas opuestas, decusadas, que emiten un aroma fuerte y característico cuando se machacan, debido a glándulas con aceites esenciales.",
+      "Sus flores son hermafroditas, bilabiadas (con corola dividida en labio superior e inferior), adaptadas a la polinización por insectos, y dispuestas en inflorescencias verticiladas o espigas.",
+      "Agrupa géneros de gran valor culinario como Thymus (tomillo), Origanum (orégano), Mentha (menta), Ocimum (albahaca), Salvia (salvia) y Lavandula (lavanda).",
+      "Actualmente se reconocen alrededor de 12 subfamilias, entre ellas Nepetoideae (la más grande, con mentas y salvia), Lamioideae, Ajugoideae y Viticoideae, basadas en estudios filogenéticos recientes."
+    ],
+    "metadata": {
+      "createdAt": "2026-05-20T11:07:45.718Z",
+      "createdBy": "admin",
+      "updatedAt": "2026-05-20T11:07:45.718Z",
+      "updatedBy": "admin"
+    },
+    "name": "lamiáceas",
+    "scientificName": "lamiaceae",
+    "shortDescription": "Familia de plantas angiospermas, mayormente herbáceas y aromáticas, caracterizada por tallos cuadrados, hojas opuestas y flores bilabiadas. Incluye numerosas especies de gran importancia culinaria, medicinal y ornamental, como la menta, el tomillo, el romero y la lavanda.",
+    "slug": "lamiaceae",
+    "version": 0
+  },
+  {
+    "_id": "e80fd11b-39a4-4bee-80d7-6ccf371a5ae8",
+    "aliases": [
+      "familia de las solanáceas",
+      "familia de las nochesombra",
+      "familia del tomate",
+      "familia del tabaco"
+    ],
+    "extra": {
+      "order": "solanales",
+      "subfamilies": [
+        "solanoideae",
+        "cestroideae",
+        "goetzeoideae",
+        "nicotianoideae",
+        "petunioideae",
+        "schizanthoideae",
+        "schwenkioideae"
+      ],
+      "distribution": "Distribuida globalmente, excepto en la Antártida. Mayor diversidad en América tropical y subtropical, especialmente en Centroamérica y Sudamérica, con centros secundarios en Australia y África.",
+      "speciesCount": 2700
+    },
+    "highlights": [
+      "Agrupa especies alimenticias esenciales como Solanum tuberosum (papa), Solanum lycopersicum (tomate), Solanum melongena (berenjena) y Capsicum spp. (ajíes, pimientos).",
+      "Presenta flores típicamente pentámeras, con corola gamopétala (rotácea, campanulada o tubular), androceo con cinco estambres y ovario súpero, frecuentemente con cáliz persistente y acrescente.",
+      "Incluye plantas altamente tóxicas ricas en alcaloides como la belladona (Atropa belladonna), la datura (Datura stramonium) y el tabaco (Nicotiana tabacum), así como especies ornamentales populares como Petunia y Brugmansia.",
+      "La familia se divide en al menos siete subfamilias reconocidas: Solanoideae, Cestroideae, Goetzeoideae, Nicotianoideae, Petunioideae, Schizanthoideae y Schwenkioideae, basadas en estudios moleculares y morfológicos."
+    ],
+    "metadata": {
+      "createdAt": "2026-05-20T11:12:27.100Z",
+      "createdBy": "admin",
+      "updatedAt": "2026-05-20T11:12:27.100Z",
+      "updatedBy": "admin"
+    },
+    "name": "solanáceas",
+    "scientificName": "solanaceae",
+    "shortDescription": "Familia de plantas angiospermas, mayormente herbáceas, arbustivas o leñosas, caracterizada por flores pentámeras, ovario súpero, frutos en baya o cápsula, y presencia de alcaloides. Incluye especies de gran importancia alimentaria, ornamental y farmacológica, como el tomate, la papa, el pimiento y el tabaco.",
+    "slug": "solanaceae",
+    "version": 0
   }
-}
+]
