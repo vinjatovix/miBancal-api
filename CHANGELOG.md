@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.5.0](https://github.com/vinjatovix/miBancal-api/compare/v2.4.0...v2.5.0) (2027-01-02)
+
+
+### Features
+
+* **reminders:** record the work when a reminder is completed ([fd8156c](https://github.com/vinjatovix/miBancal-api/commit/fd8156c8ed634d98db6a16c3a8b3bc6f7d38abde))
+* **reminders:** undo or correct a completion together with its log entry ([9b95352](https://github.com/vinjatovix/miBancal-api/commit/9b95352c28016867ee5da30c6924029069e3c9de))
+
 ## [2.4.0](https://github.com/vinjatovix/miBancal-api/compare/v2.3.1...v2.4.0) (2027-01-01)
 
 
