@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: MiBancal API
-  version: 2.4.0
+  version: 2.5.0
   description: API for managing plants and user authentication in the MiBancal application.
   termsOfService: http://example.com/terms/
   contact:
@@ -4803,8 +4803,8 @@ paths:
         /reminders/{id}/completion` completes the reminder and records its work.
 
         Reopening changes only the reminder: the entries that its completion
-        recorded and its next watering stay. `DELETE
-        /reminders/{id}/completion` reopens it and deletes them too.
+        recorded and its next watering stay. `DELETE /reminders/{id}/completion`
+        reopens it and deletes them too.
       security:
         - bearerAuth: []
       parameters:
@@ -5087,9 +5087,9 @@ paths:
         beds or crops of the deleted ones. When the next watering was divided
         and a person changed, completed or dismissed one part, the crops of that
         part get no other. When there is nothing to delete, none is planned.
-        `nextReminders` holds only what this request planned, so it
-        is empty when the next watering stays as it was. No other reminder is
-        completed, dismissed or moved.
+        `nextReminders` holds only what this request planned, so it is empty
+        when the next watering stays as it was. No other reminder is completed,
+        dismissed or moved.
 
         The owner of the garden corrects any completion. An editor corrects it
         only when they can change the reminder with `PATCH /reminders/{id}` and
@@ -5371,12 +5371,12 @@ paths:
         Removes the entry for good. The deletion of a sowing also changes its
         active crops: they lose the confirmation (`sownHere`) and get a new
         `version`, so their `ETag` changes too. Those already removed stay as
-        they are. The crops of a `seedlingPlanting` do not change, and a
-        later request that saves their `boughtSeedling` writes the entry again.
-        The owner of the garden deletes any entry. An editor deletes only those
-        they recorded; any other one that they can see, or one of which they see
-        only that the crop left, → 403. An entry of type `handover` is deleted
-        only by the owner of the log that holds it; any editor who sees it, its
+        they are. The crops of a `seedlingPlanting` do not change, and a later
+        request that saves their `boughtSeedling` writes the entry again. The
+        owner of the garden deletes any entry. An editor deletes only those they
+        recorded; any other one that they can see, or one of which they see only
+        that the crop left, → 403. An entry of type `handover` is deleted only
+        by the owner of the log that holds it; any editor who sees it, its
         author included, gets 403. Nobody can edit an entry, so no `If-Match` is
         needed.
 
@@ -14365,7 +14365,7 @@ components:
         plantId:
           type: string
           format: uuid
-          description: >
+          description: |
             Species harvested. In a reminder for crops, one of those in its set.
         yieldGrams:
           type: number
