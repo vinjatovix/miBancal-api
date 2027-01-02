@@ -11,7 +11,7 @@ import {
 import { HttpError } from '../../../../src/shared/errors/index.js';
 
 const buildRes = (locals: Record<string, unknown> = {}) => {
-  const set = jest.fn();
+  const set = vi.fn();
   const res = { locals, set } as unknown as Response;
 
   return { res, set };

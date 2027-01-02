@@ -37,13 +37,13 @@ const LEFT_AT = new Date('2026-12-08T10:15:30.000Z');
 const NOW = new Date('2026-12-08T10:15:31.000Z');
 
 describe('DismissRemindersOnBedEmptiedConsumer', () => {
-  const claim = jest.fn<Promise<void>, [string, string, Date?]>();
-  const has = jest.fn<Promise<boolean>, [string, string]>();
+  const claim = vi.fn<(...args: [string, string, Date?]) => Promise<void>>();
+  const has = vi.fn<(...args: [string, string]) => Promise<boolean>>();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let bedRepository: BedRepositoryMock;
@@ -56,7 +56,7 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   const bedId = randomBedId();
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     claim.mockResolvedValue(undefined);
     has.mockResolvedValue(false);
     bedRepository = new BedRepositoryMock();
@@ -70,11 +70,11 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
     const processedEventsRepository: ProcessedEventsRepository = {
       claim,
       has,
-      count: jest.fn().mockResolvedValue(0),
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      count: vi.fn().mockResolvedValue(0),
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
 
     consumer = new DismissRemindersOnBedEmptiedConsumer({
@@ -231,7 +231,7 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
   it('writes nothing for a bed with only watering and preparation reminders', async () => {
     bedReminderOfType('watering');
     bedReminderOfType('fertilization');
-    const write = jest.spyOn(reminderRepository, 'updateWithDiff');
+    const write = vi.spyOn(reminderRepository, 'updateWithDiff');
 
     await consumer.handle(cropRemovedEnvelope());
 
@@ -368,9 +368,9 @@ describe('DismissRemindersOnBedEmptiedConsumer', () => {
 
   it('leaves a concurrent change to be retried', async () => {
     bedReminderOfType('pruning');
-    jest
-      .spyOn(reminderRepository, 'updateWithDiff')
-      .mockRejectedValue(new DomainConcurrentModificationException());
+    vi.spyOn(reminderRepository, 'updateWithDiff').mockRejectedValue(
+      new DomainConcurrentModificationException()
+    );
 
     await expect(consumer.handle(cropRemovedEnvelope())).rejects.toBeInstanceOf(
       DomainConcurrentModificationException

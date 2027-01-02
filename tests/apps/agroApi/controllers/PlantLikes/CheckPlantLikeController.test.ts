@@ -28,7 +28,7 @@ describe('CheckPlantLikeController', () => {
   ])(
     'answers 200 OK with the like state for %s, keyed by the session user',
     async (_label, response) => {
-      const execute = jest.fn().mockResolvedValue(response);
+      const execute = vi.fn().mockResolvedValue(response);
       const checkPlantLike = { execute } as unknown as CheckPlantLike;
       const controller = new CheckPlantLikeController({ checkPlantLike });
       const req = buildRequest({ params: { plantId } });
@@ -48,7 +48,7 @@ describe('CheckPlantLikeController', () => {
   it('forwards a use case error to next', async () => {
     const error = new Error('Database error');
     const checkPlantLike = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as CheckPlantLike;
     const controller = new CheckPlantLikeController({ checkPlantLike });
     const req = buildRequest({ params: { plantId } });
@@ -62,7 +62,7 @@ describe('CheckPlantLikeController', () => {
   });
 
   it('forwards an internal error to next when validation did not run', async () => {
-    const checkPlantLike = { execute: jest.fn() } as unknown as CheckPlantLike;
+    const checkPlantLike = { execute: vi.fn() } as unknown as CheckPlantLike;
     const controller = new CheckPlantLikeController({ checkPlantLike });
     const req = buildRequest({ params: { plantId } });
     const { res } = buildResponse({ user });

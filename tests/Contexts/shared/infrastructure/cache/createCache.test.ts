@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   createCache,
   type CacheSettings
@@ -5,11 +7,15 @@ import {
 import type { RedisClientLike } from '../../../../../src/Contexts/shared/infrastructure/cache/RedisCache.js';
 import { fakeLogger } from '../mailer/fakeLogger.js';
 
-jest.mock('ioredis', () => ({
-  Redis: jest.fn(() => ({ on: jest.fn() }))
+vi.mock('ioredis', () => ({
+  Redis: vi.fn(function Redis() {
+    return { on: vi.fn() };
+  })
 }));
 
-const { Redis: mockRedis } = jest.requireMock<{ Redis: jest.Mock }>('ioredis');
+const { Redis: mockRedis } = (await import('ioredis')) as unknown as {
+  Redis: Mock;
+};
 
 const settings = (overrides: Partial<CacheSettings> = {}): CacheSettings => ({
   enabled: true,
@@ -22,18 +28,16 @@ const settings = (overrides: Partial<CacheSettings> = {}): CacheSettings => ({
 
 const fakeRedisClient = () => {
   const store = new Map<string, string>();
-  const get = jest.fn((key: string) => Promise.resolve(store.get(key) ?? null));
-  const set = jest.fn(
-    (key: string, value: string, _mode: 'EX', _ttl: number) => {
-      store.set(key, value);
-      return Promise.resolve('OK');
-    }
-  );
-  const del = jest.fn((key: string) => {
+  const get = vi.fn((key: string) => Promise.resolve(store.get(key) ?? null));
+  const set = vi.fn((key: string, value: string, _mode: 'EX', _ttl: number) => {
+    store.set(key, value);
+    return Promise.resolve('OK');
+  });
+  const del = vi.fn((key: string) => {
     store.delete(key);
     return Promise.resolve(1);
   });
-  const incr = jest.fn((key: string) => {
+  const incr = vi.fn((key: string) => {
     const next = (Number(store.get(key)) || 0) + 1;
     store.set(key, String(next));
     return Promise.resolve(next);
@@ -50,7 +54,7 @@ const fakeRedisClient = () => {
 
 describe('createCache', () => {
   it('returns a no-op cache when caching is disabled', async () => {
-    const factory = jest.fn();
+    const factory = vi.fn();
     const cache = createCache({
       settings: settings({ enabled: false }),
       logger: fakeLogger(),
@@ -64,7 +68,7 @@ describe('createCache', () => {
   });
 
   it('returns an in-memory-only cache when REDIS_URL is empty', async () => {
-    const factory = jest.fn();
+    const factory = vi.fn();
     const cache = createCache({
       settings: settings({ redisUrl: '' }),
       logger: fakeLogger(),
@@ -79,7 +83,7 @@ describe('createCache', () => {
 
   it('builds a Redis-backed resilient cache when REDIS_URL is set', async () => {
     const { client, set: redisSet, get: redisGet } = fakeRedisClient();
-    const factory = jest.fn(() => client);
+    const factory = vi.fn(() => client);
     const cache = createCache({
       settings: settings({ redisUrl: 'redis://cache:6379' }),
       logger: fakeLogger(),

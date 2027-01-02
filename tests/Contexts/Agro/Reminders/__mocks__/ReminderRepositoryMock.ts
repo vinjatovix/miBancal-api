@@ -1,6 +1,7 @@
 import type { BedReach } from '../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
+import type { LoggedEntryKey } from '../../../../../src/Contexts/Agro/Reminders/domain/LoggedAction.js';
 import type {
   ReminderListOptions,
   ReminderRepository
@@ -16,12 +17,12 @@ export class ReminderRepositoryMock
   extends BaseMongoCrudRepositoryMock<Reminder, ReminderPrimitives>
   implements ReminderRepository
 {
-  private readonly createMock = jest.fn();
-  private readonly listWithinMock = jest.fn();
-  private readonly deleteMock = jest.fn();
-  private readonly findPendingForBedMock = jest.fn();
-  private readonly findPendingWithCropsForBedMock = jest.fn();
-  private readonly findPendingForCropsMock = jest.fn();
+  private readonly createMock = vi.fn();
+  private readonly listWithinMock = vi.fn();
+  private readonly deleteMock = vi.fn();
+  private readonly findPendingForBedMock = vi.fn();
+  private readonly findPendingWithCropsForBedMock = vi.fn();
+  private readonly findPendingForCropsMock = vi.fn();
   private deleteOutcome: boolean | undefined;
 
   create(reminder: Reminder): Promise<void> {
@@ -132,6 +133,33 @@ export class ReminderRepositoryMock
             plantInstanceIds.includes(id)
           ) ?? false
       )
+    );
+  }
+
+  findPendingFollowUpsOf(
+    userId: string,
+    reminderIds: readonly string[]
+  ): Promise<Reminder[]> {
+    return Promise.resolve(
+      this.pendingOf(
+        userId,
+        ({ cause }) =>
+          cause?.kind === 'followUp' &&
+          reminderIds.includes(cause.previousReminderId)
+      )
+    );
+  }
+
+  findClosedByEntry(
+    userId: string,
+    entry: LoggedEntryKey
+  ): Promise<Reminder[]> {
+    return Promise.resolve(
+      Array.from(this.storage.values())
+        .filter(
+          (reminder) => reminder.userId === userId && reminder.isClosedBy(entry)
+        )
+        .map((reminder) => this.toDomain(this.toPrimitives(reminder)))
     );
   }
 

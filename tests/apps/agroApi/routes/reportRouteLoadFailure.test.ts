@@ -3,7 +3,7 @@ import { fakeLogger } from '../../../Contexts/shared/infrastructure/mailer/fakeL
 
 describe('route load failure report', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('should log the failure with the file and rethrow the original error', () => {
@@ -20,7 +20,7 @@ describe('route load failure report', () => {
   });
 
   it('should write nothing to the console', () => {
-    const consoleError = jest.spyOn(console, 'error');
+    const consoleError = vi.spyOn(console, 'error');
 
     expect(() =>
       reportRouteLoadFailure(fakeLogger(), 'beds.routes.ts', new TypeError('x'))

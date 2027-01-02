@@ -61,32 +61,32 @@ const buildHarness = (collections: CopiedCollection[] = COLLECTIONS) => {
       steps.push(name);
       return Promise.resolve(result);
     };
-  const read = jest.fn(
+  const read = vi.fn(
     step<[AbortSignal], DatabaseSnapshot>('read', {
       database: 'agro',
       serverVersion: '8.0.40',
       collections
     })
   );
-  const pack = jest.fn(step<[CopyContent], Uint8Array>('pack', PACKED));
-  const encrypt = jest.fn(step<[Uint8Array], Uint8Array>('encrypt', ENCRYPTED));
-  const store = jest.fn(
+  const pack = vi.fn(step<[CopyContent], Uint8Array>('pack', PACKED));
+  const encrypt = vi.fn(step<[Uint8Array], Uint8Array>('encrypt', ENCRYPTED));
+  const store = vi.fn(
     step<[CopyToStore, AbortSignal], void>('store', undefined)
   );
   const storage = {
     store,
-    listNames: jest.fn((_signal: AbortSignal) => Promise.resolve<string[]>([])),
-    readCounts: jest.fn((_name: string, _signal: AbortSignal) =>
+    listNames: vi.fn((_signal: AbortSignal) => Promise.resolve<string[]>([])),
+    readCounts: vi.fn((_name: string, _signal: AbortSignal) =>
       Promise.resolve(RecordCounts.fromPrimitives(recordCounts()))
     ),
-    download: jest.fn()
+    download: vi.fn()
   };
   const logger = fakeLogger();
   logger.info.mockImplementation((message) => {
     steps.push(message);
   });
-  const now = jest
-    .fn<Date, []>()
+  const now = vi
+    .fn<() => Date>()
     .mockImplementationOnce(() => {
       steps.push('now');
       return STARTED;
@@ -94,7 +94,7 @@ const buildHarness = (collections: CopiedCollection[] = COLLECTIONS) => {
     .mockReturnValue(ENDED);
   const service = new MakeDatabaseCopy({
     snapshotReader: { read },
-    copyPackage: { pack, open: jest.fn() },
+    copyPackage: { pack, open: vi.fn() },
     copyEncrypter: { encrypt },
     copyStorage: storage,
     logger,
@@ -433,11 +433,11 @@ describe('MakeDatabaseCopy', () => {
 
     describe('when the storage does not answer', () => {
       beforeEach(() => {
-        jest.useFakeTimers();
+        vi.useFakeTimers();
       });
 
       afterEach(() => {
-        jest.useRealTimers();
+        vi.useRealTimers();
       });
 
       it.each(['listNames', 'readCounts'] as const)(
@@ -449,9 +449,9 @@ describe('MakeDatabaseCopy', () => {
           );
 
           const running = run();
-          await jest.advanceTimersByTimeAsync(29_999);
+          await vi.advanceTimersByTimeAsync(29_999);
           expect(store).not.toHaveBeenCalled();
-          await jest.advanceTimersByTimeAsync(1);
+          await vi.advanceTimersByTimeAsync(1);
           await running;
 
           expect(store).toHaveBeenCalledTimes(1);
@@ -476,10 +476,10 @@ describe('MakeDatabaseCopy', () => {
         storage.readCounts.mockReturnValue(new Promise(() => undefined));
 
         const running = run();
-        await jest.advanceTimersByTimeAsync(29_999);
+        await vi.advanceTimersByTimeAsync(29_999);
         expect(storage.readCounts).toHaveBeenCalledTimes(1);
         expect(store).not.toHaveBeenCalled();
-        await jest.advanceTimersByTimeAsync(1);
+        await vi.advanceTimersByTimeAsync(1);
         await running;
 
         expect(store).toHaveBeenCalledTimes(1);

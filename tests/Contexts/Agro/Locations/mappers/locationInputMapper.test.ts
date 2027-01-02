@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from '@jest/globals';
+
+import { describe, expect, it } from 'vitest';
+
 import { locationInputMapper } from '../../../../../src/Contexts/Agro/Locations/mappers/locationInputMapper.js';
 
 describe('locationInputMapper', () => {

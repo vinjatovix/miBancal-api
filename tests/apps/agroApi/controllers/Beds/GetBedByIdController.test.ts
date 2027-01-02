@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it, type Mocked } from 'vitest';
 
 import { GetBedByIdController } from '../../../../../src/apps/agroApi/controllers/Beds/GetBedByIdController.js';
 import { getBedByIdRequest } from '../../../../../src/apps/agroApi/controllers/Beds/requestSchemas.js';
@@ -23,12 +23,12 @@ describe('GetBedByIdController', () => {
     roles: ['user']
   };
 
-  let getBedByIdMock: jest.Mocked<Pick<GetBedById, 'execute'>>;
+  let getBedByIdMock: Mocked<Pick<GetBedById, 'execute'>>;
   let controller: GetBedByIdController;
 
   beforeEach(() => {
     getBedByIdMock = {
-      execute: jest.fn()
+      execute: vi.fn()
     };
     controller = new GetBedByIdController({
       getBedById: getBedByIdMock as unknown as GetBedById

@@ -1,5 +1,3 @@
-import os from 'node:os';
-
 import { MongoClient, MongoError } from 'mongodb';
 
 import {
@@ -123,8 +121,7 @@ const createMongoClient = ({
     appName: APP_NAME,
     ignoreUndefined: true,
     // A replica set can name other servers, and the driver would follow them.
-    ...(isLocal && { directConnection: true }),
-    runtimeAdapters: { os }
+    ...(isLocal && { directConnection: true })
   });
 
 /** The repositories and the entities quote the stored value that they refuse. */

@@ -14,10 +14,10 @@ import {
 
 describe('GetPlantRelationByIdController', () => {
   const fakeLogger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   const sampleView: PlantRelationReadView = {
@@ -48,7 +48,7 @@ describe('GetPlantRelationByIdController', () => {
 
   it('answers 200 OK and emits strong ETag header', async () => {
     const getPlantRelationById = {
-      execute: jest.fn().mockResolvedValue(sampleView)
+      execute: vi.fn().mockResolvedValue(sampleView)
     } as unknown as GetPlantRelationById;
     const controller = new GetPlantRelationByIdController({
       getPlantRelationById,
@@ -98,7 +98,7 @@ describe('GetPlantRelationByIdController', () => {
         slug: 'albahaca-slug'
       }
     };
-    const executeMock = jest.fn().mockResolvedValue(viewWithIncludedPlants);
+    const executeMock = vi.fn().mockResolvedValue(viewWithIncludedPlants);
     const getPlantRelationById = {
       execute: executeMock
     } as unknown as GetPlantRelationById;
@@ -143,7 +143,7 @@ describe('GetPlantRelationByIdController', () => {
   it('forwards error to next when use case fails', async () => {
     const error = new Error('Relation not found');
     const getPlantRelationById = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as GetPlantRelationById;
     const controller = new GetPlantRelationByIdController({
       getPlantRelationById,
@@ -161,7 +161,7 @@ describe('GetPlantRelationByIdController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const getPlantRelationById = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as GetPlantRelationById;
     const controller = new GetPlantRelationByIdController({
       getPlantRelationById,

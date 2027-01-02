@@ -2,37 +2,24 @@ const ENVS_MODULE =
   '../../../../src/apps/agroApi/config/plugins/envs.plugin.js';
 
 /** Loads the settings from `process.env` alone (no `.env.test` file read). */
-const loadEnvs = (): unknown => {
-  let loaded: unknown;
-
-  jest.isolateModules(() => {
-    jest.doMock('dotenv', () => ({
-      __esModule: true,
-      default: { config: jest.fn() }
-    }));
-    const module = jest.requireActual<{ getEnvs: () => unknown }>(ENVS_MODULE);
-    loaded = module.getEnvs();
-  });
-
-  return loaded;
+const loadEnvs = async (): Promise<unknown> => {
+  vi.resetModules();
+  vi.doMock('dotenv', () => ({ default: { config: vi.fn() } }));
+  const module = (await import(ENVS_MODULE)) as { getEnvs: () => unknown };
+  return module.getEnvs();
 };
 
 describe('envs plugin', () => {
-  const originalEnv = process.env;
-
-  beforeEach(() => {
-    process.env = { ...originalEnv };
-  });
-
   afterEach(() => {
-    process.env = originalEnv;
-    jest.resetModules();
+    vi.unstubAllEnvs();
+    vi.doUnmock('dotenv');
+    vi.resetModules();
   });
 
-  it('should load with a Google client id', () => {
-    process.env.GOOGLE_CLIENT_ID = 'web-client.apps.googleusercontent.com';
+  it('should load with a Google client id', async () => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'web-client.apps.googleusercontent.com');
 
-    expect(loadEnvs()).toMatchObject({
+    await expect(loadEnvs()).resolves.toMatchObject({
       GOOGLE_CLIENT_ID: 'web-client.apps.googleusercontent.com'
     });
   });
@@ -40,30 +27,33 @@ describe('envs plugin', () => {
   it.each([
     ['empty', ''],
     ['absent', undefined]
-  ])('should refuse to load with the Google client id %s', (_case, value) => {
-    if (value === undefined) {
-      delete process.env.GOOGLE_CLIENT_ID;
-    } else {
-      process.env.GOOGLE_CLIENT_ID = value;
+  ])(
+    'should refuse to load with the Google client id %s',
+    async (_case, value) => {
+      if (value === undefined) {
+        vi.stubEnv('GOOGLE_CLIENT_ID', undefined);
+      } else {
+        vi.stubEnv('GOOGLE_CLIENT_ID', value);
+      }
+
+      await expect(loadEnvs()).rejects.toThrow(/GOOGLE_CLIENT_ID/);
     }
+  );
 
-    expect(loadEnvs).toThrow(/GOOGLE_CLIENT_ID/);
-  });
+  it('should load with the GitHub settings', async () => {
+    vi.stubEnv('GITHUB_CLIENT_ID', 'the-client-id');
+    vi.stubEnv('GITHUB_CLIENT_SECRET', 'the-client-secret');
 
-  it('should load with the GitHub settings', () => {
-    process.env.GITHUB_CLIENT_ID = 'the-client-id';
-    process.env.GITHUB_CLIENT_SECRET = 'the-client-secret';
-
-    expect(loadEnvs()).toMatchObject({
+    await expect(loadEnvs()).resolves.toMatchObject({
       GITHUB_CLIENT_ID: 'the-client-id',
       GITHUB_CLIENT_SECRET: 'the-client-secret'
     });
   });
 
-  it('should load with the current terms version', () => {
-    process.env.TERMS_VERSION = '2026-12-01';
+  it('should load with the current terms version', async () => {
+    vi.stubEnv('TERMS_VERSION', '2026-12-01');
 
-    expect(loadEnvs()).toMatchObject({
+    await expect(loadEnvs()).resolves.toMatchObject({
       TERMS_VERSION: '2026-12-01'
     });
   });
@@ -79,14 +69,10 @@ describe('envs plugin', () => {
     ['TERMS_VERSION', 'absent', undefined]
   ])(
     'should refuse to load with %s %s, naming the setting',
-    (key, _case, value) => {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
+    async (key, _case, value) => {
+      vi.stubEnv(key, value);
 
-      expect(loadEnvs).toThrow(new RegExp(key));
+      await expect(loadEnvs()).rejects.toThrow(new RegExp(key));
     }
   );
 
@@ -95,28 +81,26 @@ describe('envs plugin', () => {
     [undefined, 2 * 60 * 60 * 1000]
   ])(
     'should give the session lifetime %s in milliseconds',
-    (duration, expected) => {
-      if (duration === undefined) {
-        delete process.env.JWT_DEFAULT_DURATION;
-      } else {
-        process.env.JWT_DEFAULT_DURATION = duration;
-      }
+    async (duration, expected) => {
+      vi.stubEnv('JWT_DEFAULT_DURATION', duration);
 
-      expect(loadEnvs()).toMatchObject({ SESSION_LIFETIME_MS: expected });
+      await expect(loadEnvs()).resolves.toMatchObject({
+        SESSION_LIFETIME_MS: expected
+      });
     }
   );
 
-  it('should refuse a session lifetime the workers could read differently', () => {
-    process.env.JWT_DEFAULT_DURATION = '2 hours';
+  it('should refuse a session lifetime the workers could read differently', async () => {
+    vi.stubEnv('JWT_DEFAULT_DURATION', '2 hours');
 
-    expect(loadEnvs).toThrow(/JWT_DEFAULT_DURATION/);
+    await expect(loadEnvs()).rejects.toThrow(/JWT_DEFAULT_DURATION/);
   });
 
   describe('caching and resetEnvsCache', () => {
-    it('should return the same cached instance on consecutive calls', () => {
-      const { getEnvs } = jest.requireActual<{
+    it('should return the same cached instance on consecutive calls', async () => {
+      const { getEnvs } = (await import(ENVS_MODULE)) as {
         getEnvs: () => unknown;
-      }>(ENVS_MODULE);
+      };
 
       const firstCall = getEnvs();
       const secondCall = getEnvs();
@@ -124,11 +108,11 @@ describe('envs plugin', () => {
       expect(secondCall).toBe(firstCall);
     });
 
-    it('should return a new instance after cache reset', () => {
-      const { getEnvs, resetEnvsCache } = jest.requireActual<{
+    it('should return a new instance after cache reset', async () => {
+      const { getEnvs, resetEnvsCache } = (await import(ENVS_MODULE)) as {
         getEnvs: () => unknown;
         resetEnvsCache: () => void;
-      }>(ENVS_MODULE);
+      };
 
       const initial = getEnvs();
       resetEnvsCache();

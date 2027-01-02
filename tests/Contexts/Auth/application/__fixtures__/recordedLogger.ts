@@ -6,8 +6,8 @@ const LOGGER_PLUGIN =
 
 export const recordedLogger = fakeLogger();
 
-export const loggerPluginMock = (): typeof LoggerPlugin => ({
-  ...jest.requireActual<typeof LoggerPlugin>(LOGGER_PLUGIN),
+export const loggerPluginMock = async (): Promise<typeof LoggerPlugin> => ({
+  ...(await vi.importActual<typeof LoggerPlugin>(LOGGER_PLUGIN)),
   buildLogger: () => recordedLogger
 });
 

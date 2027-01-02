@@ -4,9 +4,9 @@ import type { MongoClient } from 'mongodb';
 export const fakeServer = (databases: string[], steps: string[] = []) => {
   const names = new Set(databases);
   const client = {
-    connect: jest.fn(() => Promise.resolve()),
-    close: jest.fn(() => Promise.resolve()),
-    db: jest.fn((name: string = 'test') => ({
+    connect: vi.fn(() => Promise.resolve()),
+    close: vi.fn(() => Promise.resolve()),
+    db: vi.fn((name: string = 'test') => ({
       databaseName: name,
       dropDatabase: () => {
         steps.push(`drop ${name}`);

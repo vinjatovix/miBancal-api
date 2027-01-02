@@ -141,7 +141,7 @@ describe('MongoPlantLikesCounterRepository (integration)', () => {
     });
 
     it('sends nothing to the database for an empty list', async () => {
-      const bulkWriteSpy = jest.spyOn(Collection.prototype, 'bulkWrite');
+      const bulkWriteSpy = vi.spyOn(Collection.prototype, 'bulkWrite');
 
       await repository.decrementMany([]);
 

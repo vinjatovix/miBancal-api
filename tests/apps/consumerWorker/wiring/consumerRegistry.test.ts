@@ -1,4 +1,5 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
+import type { Mock } from 'vitest';
 
 import type {
   ConsumerContainer,
@@ -17,14 +18,14 @@ import type { AppLogger } from '../../../../src/Contexts/shared/plugins/index.js
 type FakeConsumer = {
   name: string;
   eventNames: ReadonlySet<string>;
-  handle: jest.Mock<Promise<void>, [KafkaDomainEventEnvelope]>;
+  handle: Mock<(...args: [KafkaDomainEventEnvelope]) => Promise<void>>;
 };
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const buildConsumer = (
@@ -33,8 +34,8 @@ const buildConsumer = (
 ): FakeConsumer => ({
   name,
   eventNames: new Set(eventNames),
-  handle: jest
-    .fn<Promise<void>, [KafkaDomainEventEnvelope]>()
+  handle: vi
+    .fn<(...args: [KafkaDomainEventEnvelope]) => Promise<void>>()
     .mockResolvedValue(undefined)
 });
 
@@ -52,8 +53,8 @@ const buildEnvelope = (eventName: string): KafkaDomainEventEnvelope => {
 const buildContainer = (
   consumersByKey: Record<string, FakeConsumer>,
   logger: AppLogger
-): { container: ConsumerContainer; resolve: jest.Mock } => {
-  const resolve = jest.fn((key: keyof ConsumerContainerCradle) => {
+): { container: ConsumerContainer; resolve: Mock } => {
+  const resolve = vi.fn((key: keyof ConsumerContainerCradle) => {
     if (key === 'logger') return logger;
     return consumersByKey[key as string];
   });

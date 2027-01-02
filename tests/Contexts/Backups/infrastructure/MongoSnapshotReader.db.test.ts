@@ -45,20 +45,20 @@ const readerWith = (beforeRead?: BeforeRead): MongoSnapshotReader => {
   }
 
   const db = Object.create(context.db) as Db;
-  jest.spyOn(db, 'collection').mockImplementation((name: string) => {
+  vi.spyOn(db, 'collection').mockImplementation((name: string) => {
     const collection = context.db.collection(name);
     const find = collection.find.bind(collection);
-    jest
-      .spyOn(collection, 'find')
-      .mockImplementation((...args: Parameters<typeof find>) => {
+    vi.spyOn(collection, 'find').mockImplementation(
+      (...args: Parameters<typeof find>) => {
         const cursor = find(...args);
         const toArray = cursor.toArray.bind(cursor);
-        jest.spyOn(cursor, 'toArray').mockImplementation(async () => {
+        vi.spyOn(cursor, 'toArray').mockImplementation(async () => {
           await beforeRead(name);
           return toArray();
         });
         return cursor;
-      });
+      }
+    );
     return collection;
   });
 
@@ -88,7 +88,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -288,15 +288,13 @@ describe('MongoSnapshotReader', () => {
     it('asks for one moment that a majority of the servers holds', async () => {
       const startSession = context.client.startSession.bind(context.client);
       const transactions: unknown[] = [];
-      jest.spyOn(context.client, 'startSession').mockImplementation(() => {
+      vi.spyOn(context.client, 'startSession').mockImplementation(() => {
         const session = startSession();
         const start = session.startTransaction.bind(session);
-        jest
-          .spyOn(session, 'startTransaction')
-          .mockImplementation((options) => {
-            transactions.push(options);
-            start(options);
-          });
+        vi.spyOn(session, 'startTransaction').mockImplementation((options) => {
+          transactions.push(options);
+          start(options);
+        });
         return session;
       });
 
@@ -314,9 +312,9 @@ describe('MongoSnapshotReader', () => {
     it('gives nothing when the database does not confirm the read', async () => {
       const failure = mongoServerError();
       const startSession = context.client.startSession.bind(context.client);
-      jest.spyOn(context.client, 'startSession').mockImplementation(() => {
+      vi.spyOn(context.client, 'startSession').mockImplementation(() => {
         const session = startSession();
-        jest.spyOn(session, 'commitTransaction').mockRejectedValue(failure);
+        vi.spyOn(session, 'commitTransaction').mockRejectedValue(failure);
         return session;
       });
 

@@ -16,10 +16,10 @@ import {
 } from '../telemetry/__fixtures__/testTracing.js';
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const CONFIG: KafkaForwarderConfig = {
@@ -30,18 +30,20 @@ const CONFIG: KafkaForwarderConfig = {
 };
 
 const buildProducer = () => ({
-  connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-  disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-  send: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue([])
+  connect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  disconnect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  send: vi.fn<(...args: [unknown]) => Promise<unknown>>().mockResolvedValue([])
 });
 
 const buildAdmin = () => ({
-  connect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-  disconnect: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
-  listTopics: jest.fn<Promise<string[]>, []>().mockResolvedValue([]),
-  createTopics: jest.fn<Promise<boolean>, [unknown]>().mockResolvedValue(true),
-  fetchTopicMetadata: jest
-    .fn<Promise<unknown>, [unknown]>()
+  connect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  disconnect: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  listTopics: vi.fn<() => Promise<string[]>>().mockResolvedValue([]),
+  createTopics: vi
+    .fn<(...args: [unknown]) => Promise<boolean>>()
+    .mockResolvedValue(true),
+  fetchTopicMetadata: vi
+    .fn<(...args: [unknown]) => Promise<unknown>>()
     .mockResolvedValue({ topics: [] })
 });
 

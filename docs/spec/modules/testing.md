@@ -169,7 +169,7 @@ Added coverage:
 
 ### 2.6 Test Groups, Commands and Guards
 
-Jest runs two projects (`jest.config.ts`); Cucumber is the third group.
+Vitest runs two projects (`vitest.config.ts`); Cucumber is the third group.
 
 | Group        | Files                                   | Needs database                                   |
 | ------------ | --------------------------------------- | ------------------------------------------------ |
@@ -177,26 +177,30 @@ Jest runs two projects (`jest.config.ts`); Cucumber is the third group.
 | `db`         | `*.db.test.ts`                          | Docker Mongo, one database per worker (`test-N`) |
 | `acceptance` | `*.feature`                             | Docker Mongo with every migration applied        |
 
-A file opens a real Mongo connection if and only if it is named `*.db.test.ts`; the folder does not count. In `no-db`, `MongoClient.prototype.connect` fails at once with a message asking to rename the file (tests that `jest.mock('mongodb')` keep their fake). The `db` group pings Mongo once before any file and stops with one message when it is down.
+A file opens a real Mongo connection if and only if it is named `*.db.test.ts`; the folder does not count. In `no-db`, `MongoClient.prototype.connect` fails at once with a message asking to rename the file (tests that `vi.mock('mongodb')` keep their fake). The `db` group pings Mongo once before any file and stops with one message when it is down.
 
 `npm run lint` also checks the groups before anything runs: a `no-db` test cannot import values from `mongodb` (`import type` is fine) nor the database test context, and a `db` test cannot import `createAppContainer`. A no-db test that needs a real driver error builds it with `tests/shared/infrastructure/persistence/mongo/mongoDriverErrors.ts`; one that only needs a client or database to register uses `fakeMongoHandles.ts`. Cucumber support is not checked: it builds the application container on purpose.
 
-| Command                   | Runs                                         | Coverage |
-| ------------------------- | -------------------------------------------- | -------- |
-| `npm test`                | `test:unit` then `test:features`             | yes      |
-| `npm run test:unit`       | `no-db` + `db`, in parallel                  | yes      |
-| `npm run test:unit:nodb`  | `no-db` (Mongo can be stopped)               | no       |
-| `npm run test:unit:db`    | `db`                                         | no       |
-| `npm run test:unit:watch` | watch mode, both groups                      | no       |
-| `npm run test:unit:leaks` | `--detectOpenHandles --runInBand` diagnostic | no       |
-| `npm run test:features`   | Cucumber                                     | no       |
+| Command                   | Runs                               | Coverage |
+| ------------------------- | ---------------------------------- | -------- |
+| `npm test`                | `test:unit` then `test:features`   | yes      |
+| `npm run test:unit`       | `no-db` + `db`, in parallel        | yes      |
+| `npm run test:unit:nodb`  | `no-db` (Mongo can be stopped)     | no       |
+| `npm run test:unit:db`    | `db`                               | no       |
+| `npm run test:unit:watch` | watch mode, both groups            | no       |
+| `npm run test:unit:leaks` | `--detectAsyncLeaks`, file by file | no       |
+| `npm run test:features`   | Cucumber                           | no       |
 
-`test:unit:nodb` and `test:unit:db` take only paths as extra arguments (`npm run test:unit:db -- tests/Contexts/Auth`): the scripts end with `--` so `--selectProjects` does not read the path as a project name.
+The commands take a part of the path of the files to run (`npm run test:unit:db -- tests/Contexts/Auth`).
 
-Leaks fail the run instead of being hidden (`--forceExit` is never used):
+The CI runs `test:unit` in parts on several machines: `test:unit:part -- --shard=1/3` keeps the result and the coverage of one part, and `test:unit:merge` joins them into one report, equal to that of an undivided run.
 
-- the test environment (`tests/support/jest/LeakGuardEnvironment.ts`) compares active resources per type (timers, sockets, servers…) at the start and end of each file; while some type is higher it re-checks for a fixed 10 s (`LEAK_GRACE_PERIOD_MS` in `jest.config.ts`, passed through `testEnvironmentOptions`), then fails that file naming the types and pointing to `npm run test:unit:leaks`. A resource type that is not a leak goes, with a comment, in `IGNORED_RESOURCE_TYPES` in that file;
-- the root `globalTeardown` watchdog (`leakWatchdog.ts`) fails the run with the same pointer if the main process is still alive 10 s after it;
+`clearMocks` is off on purpose: some tests assert calls made while their modules load, before any test.
+
+Leaks fail the run instead of being hidden (`--dangerouslyIgnoreUnhandledErrors` is never used):
+
+- the first setup file (`tests/support/vitest/leakGuard.ts`) compares active resources per type (timers, sockets, servers…) at the start and end of each file; while some type is higher it re-checks for a fixed 10 s (`LEAK_GRACE_PERIOD_MS` in `leakGracePeriod.ts`), then fails that file naming the types and pointing to `npm run test:unit:leaks`;
+- the watchdog of the main process (`leakWatchdog.ts`, a `globalSetup` whose teardown starts it) fails the run with the same pointer if the main process is still alive 10 s after it;
 - both are off in watch mode.
 
 Database tests build only what they use with `createDbTestContext` (`tests/shared/infrastructure/persistence/mongo/dbTestContext.ts`), never `createAppContainer`:
@@ -219,7 +223,7 @@ afterAll(async () => {
 
 It opens one connection per file, registers the production explicit registrations (`buildExplicitRegistrations` in `container.ts`) plus the given components in a `strict` Awilix container (repositories, query mappers and adapters singleton; use cases `.scoped()`, resolved through `container.createScope()`), and `reset()` empties every collection concurrently with `deleteMany` (indexes and validators stay; the acceptance `Before` hook uses the same reset).
 
-Logs: under `NODE_ENV=test` the logger writes no files and its console is silent; `TEST_LOGS=1 <any test command>` prints the logs. `TEST_LOGS` must not go in `.env.test` (dotenv loads it with `override: true`). Tests that assert on logging inject `AppLogger` doubles built with `jest.fn()`.
+Logs: under `NODE_ENV=test` the logger writes no files and its console is silent; `TEST_LOGS=1 <any test command>` prints the logs. `TEST_LOGS` must not go in `.env.test` (dotenv loads it with `override: true`). Tests that assert on logging inject `AppLogger` doubles built with `vi.fn()`.
 
 Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job; development and production keep 12.
 
@@ -228,9 +232,9 @@ Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job;
 ## 3. COVERAGE RULES
 
 - minimum coverage: 80%
-- coverage is produced by `jest --coverage` (`coverage/lcov.info`), which SonarCloud consumes
-- enforced at CI level: the `Build` workflow runs the whole suite once per pull request and once per change of `develop`. Jest and Cucumber run in parallel jobs, and SonarCloud reads the coverage of that same Jest run. The `SonarQube` check waits for the quality gate and fails with it. Nothing runs after a merge to `main`
-- the required check `build` passes only if the lint, the compilation, Jest and Cucumber pass
+- coverage is produced by `vitest run --coverage` (`coverage/lcov.info`), which SonarCloud consumes
+- enforced at CI level: the `Build` workflow runs the whole suite once per pull request and once per change of `develop`. Vitest and Cucumber run in parallel jobs, each one split in parts, and SonarCloud reads the joined coverage of those same Vitest parts. The `SonarQube` check waits for the quality gate and fails with it. Nothing runs after a merge to `main`
+- the required check `build` passes only if the lint, the compilation, Vitest and Cucumber pass
 - PRs failing coverage MUST be rejected
 
 ---
@@ -248,7 +252,7 @@ Password hashing uses `BCRYPT_SALT_ROUNDS=4` in `.env.test` and the CI test job;
 
 Contract tests enforce full-response strict equality against OpenAPI. ATDD tests MAY use partial matching for readability.
 
-Shared HTTP middlewares that no route uses yet (e.g. `validateRequest`) are proven with a Jest integration test: a minimal `express()` app with the middleware, a sample route and the real `errorHandler` (mocked logger), called through `supertest`, with each error body checked by `assertResponseMatchesOpenApi` against a documented operation that uses the same shared response. No DB and no app container.
+Shared HTTP middlewares that no route uses yet (e.g. `validateRequest`) are proven with an integration test: a minimal `express()` app with the middleware, a sample route and the real `errorHandler` (mocked logger), called through `supertest`, with each error body checked by `assertResponseMatchesOpenApi` against a documented operation that uses the same shared response. No DB and no app container.
 
 ---
 
@@ -284,12 +288,12 @@ Beside SonarJS, `npm run lint` enforces the project conventions of `AGENTS.md`. 
 | Explicit return types on exported functions and public methods                       | ESLint `@typescript-eslint/explicit-module-boundary-types` |
 | No snake_case identifiers or unquoted keys                                           | ESLint `camelcase`                                         |
 | Test groups (§2.6)                                                                   | ESLint `@typescript-eslint/no-restricted-imports`          |
-| No spec, plan or task ids in Jest titles                                             | ESLint `no-restricted-syntax`                              |
+| No spec, plan or task ids in unit test titles                                        | ESLint `no-restricted-syntax`                              |
 | Suppressions line-scoped, with rule and `-- <rationale>`                             | ESLint `@eslint-community/eslint-comments`                 |
 | No unused suppressions                                                               | ESLint `reportUnusedDisableDirectives: 'error'`            |
 | No `_` in file names                                                                 | `lint:conventions`                                         |
 | No spec, plan or task ids in Gherkin titles                                          | `lint:conventions` (pattern in `conventionPatterns.json`)  |
-| No `--forceExit` in `package.json` scripts                                           | `lint:conventions`                                         |
+| No `--dangerouslyIgnoreUnhandledErrors` in `package.json` scripts                    | `lint:conventions`                                         |
 | Roadmap: one status per entry, in one of three forms                                 | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
 | Roadmap: iteration ids readable and unique                                           | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
 | Roadmap: the table of phases holds every iteration once, with the mark of its status | `lint:conventions` (`scripts/roadmapChecks.ts`)            |
@@ -383,5 +387,5 @@ Rules:
 - `// Arrange` / `// Act` / `// Assert` marker comments: the test reads in that order on its own (enforced by ESLint `no-warning-comments`)
 - spec, plan or task ids in test or scenario titles (enforced by `npm run lint`, §5)
 - a no-db test importing Mongo driver values or the db test context, or a db test building the application container (enforced by `npm run lint`, §2.6)
-- `--forceExit` in a test script (enforced by `npm run lint:conventions`)
+- `--dangerouslyIgnoreUnhandledErrors` in a test script (enforced by `npm run lint:conventions`)
 - exact error strings in assertions (still to review; see the roadmap's _Semantic Error Assertions in Tests_)

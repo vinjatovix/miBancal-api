@@ -1,16 +1,24 @@
 import { MAX_CROP_BATCH_ITEMS } from '../../../../../src/apps/agroApi/controllers/PlantInstances/requestSchemas.js';
 import {
+  completeReminderRequest,
   createReminderRequest,
   deleteReminderRequest,
   getReminderByIdRequest,
+  getReminderCompletionRequest,
   listRemindersRequest,
+  MAX_HARVESTED_SPECIES,
+  undoReminderCompletionRequest,
   updateReminderRequest
 } from '../../../../../src/apps/agroApi/controllers/Reminders/requestSchemas.js';
 import {
   getValidatedRequest,
   type RequestSchemas
 } from '../../../../../src/apps/agroApi/middlewares/validateRequest.js';
-import { REMINDER_TYPES } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
+import {
+  REMINDER_TYPES,
+  WORK_RECORDING_REMINDER_TYPES,
+  type WorkRecordingReminderType
+} from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
 import { MAX_CROP_SET } from '../../../../../src/Contexts/Agro/shared/domain/cropSet.js';
 import { HttpError } from '../../../../../src/shared/errors/index.js';
 import {
@@ -58,6 +66,7 @@ const BED_ID = '11111111-1111-4111-8111-111111111111';
 const CROP_ID = '22222222-2222-4222-8222-222222222222';
 const OTHER_CROP_ID = '33333333-3333-4333-8333-333333333333';
 const THIRD_CROP_ID = '44444444-4444-4444-8444-444444444444';
+const PLANT_ID = '55555555-5555-4555-8555-555555555555';
 const MALFORMED_DAYS = ['2026-02-30', '2026-3-1', '2026-03-01T08:00:00Z'];
 const params = { id: REMINDER_ID };
 
@@ -73,6 +82,22 @@ const cropReminder = {
   ...bedReminder,
   scope: 'crops',
   plantInstanceIds: [CROP_ID]
+};
+
+const leastDetails: Partial<Record<WorkRecordingReminderType, object>> = {
+  fertilization: { product: { name: 'Nettle slurry' }, method: 'soil' },
+  treatment: { product: { name: 'Potassium soap' }, target: 'pest' }
+};
+
+const leastWork = (type: WorkRecordingReminderType): object => {
+  const details = leastDetails[type];
+
+  return {
+    type,
+    date: '2026-12-05',
+    ...(type === 'harvest' && { harvests: [{ plantId: PLANT_ID }] }),
+    ...(details && { details })
+  };
 };
 
 const cropIds = (count: number): string[] =>
@@ -296,6 +321,126 @@ describe('reminder request schemas', () => {
 
       expect(errors).toHaveProperty(['anomalySlug']);
     });
+  });
+
+  describe('completion with its work', () => {
+    const errorsOfWork = (body: object): Promise<Record<string, string>> =>
+      errorsOf(completeReminderRequest, { params, body });
+
+    it.each(WORK_RECORDING_REMINDER_TYPES)(
+      'accepts a %s with its least data, alone and with notes',
+      async (type) => {
+        const work = leastWork(type);
+
+        await expect(
+          validate(completeReminderRequest, { params, body: work })
+        ).resolves.toBeUndefined();
+        await expect(
+          validate(completeReminderRequest, {
+            params,
+            body: { ...work, notes: 'After the rain' }
+          })
+        ).resolves.toBeUndefined();
+      }
+    );
+
+    it('accepts the largest harvest, with and without weights', async () => {
+      const harvests = cropIds(MAX_HARVESTED_SPECIES).map((plantId, index) => ({
+        plantId,
+        ...(index === 0 && { yieldGrams: 2000 })
+      }));
+
+      await expect(
+        validate(completeReminderRequest, {
+          params,
+          body: { ...leastWork('harvest'), harvests }
+        })
+      ).resolves.toBeUndefined();
+    });
+
+    it.each(WORK_RECORDING_REMINDER_TYPES)(
+      'refuses a %s without its day',
+      async (type) => {
+        const errors = await errorsOfWork({
+          ...leastWork(type),
+          date: undefined
+        });
+
+        expect(Object.keys(errors)).toEqual(['date']);
+      }
+    );
+
+    it.each(MALFORMED_DAYS)('refuses the day %s', async (date) => {
+      const errors = await errorsOfWork({ ...leastWork('watering'), date });
+
+      expect(Object.keys(errors)).toEqual(['date']);
+    });
+
+    it.each(
+      REMINDER_TYPES.filter(
+        (type) =>
+          !(WORK_RECORDING_REMINDER_TYPES as readonly string[]).includes(type)
+      )
+    )('refuses a %s, which records no work', async (type) => {
+      const errors = await errorsOfWork({ type, date: '2026-12-05' });
+
+      expect(Object.keys(errors)).toEqual(['type']);
+    });
+
+    it.each(['fertilization', 'treatment'] as const)(
+      'refuses a %s without details',
+      async (type) => {
+        const errors = await errorsOfWork({ type, date: '2026-12-05' });
+
+        expect(Object.keys(errors)).toEqual(['details']);
+      }
+    );
+
+    it.each(['weeding', 'staking', 'harvest'] as const)(
+      'refuses a %s with details',
+      async (type) => {
+        const errors = await errorsOfWork({
+          ...leastWork(type),
+          details: { yieldGrams: 2000 }
+        });
+
+        expect(errors).toEqual({ details: UNKNOWN_FIELD });
+      }
+    );
+
+    it.each([
+      ['without its species', undefined],
+      ['of no species', []],
+      [
+        'of more species than the limit',
+        cropIds(MAX_HARVESTED_SPECIES + 1).map((plantId) => ({ plantId }))
+      ]
+    ])('refuses a harvest %s', async (_label, harvests) => {
+      const errors = await errorsOfWork({ ...leastWork('harvest'), harvests });
+
+      expect(Object.keys(errors)).toEqual(['harvests']);
+    });
+
+    it('names the species at fault by its place in the harvest', async () => {
+      const errors = await errorsOfWork({
+        ...leastWork('harvest'),
+        harvests: [{ plantId: PLANT_ID }, { plantId: 'not-a-uuid' }]
+      });
+
+      expect(Object.keys(errors)).toEqual(['harvests.1.plantId']);
+    });
+
+    it.each(['bedId', 'harvests', 'status'])(
+      'refuses the unknown field %s in a watering',
+      async (field) => {
+        const errors = await errorsOfWork({
+          ...leastWork('watering'),
+          [field]: 'x'
+        });
+
+        expect(errors).toEqual({ [field]: UNKNOWN_FIELD });
+      }
+    );
   });
 
   describe('read by id', () => {
@@ -530,6 +675,23 @@ describe('reminder request schemas', () => {
       });
 
       expect(errors).toEqual({ [field]: UNKNOWN_FIELD });
+    });
+  });
+
+  describe.each([
+    ['reading its completion', getReminderCompletionRequest],
+    ['undoing its completion', undoReminderCompletionRequest]
+  ])('%s', (_label, request) => {
+    it('accepts a reminder id with no query or body', async () => {
+      await expect(validate(request, { params })).resolves.toBeUndefined();
+    });
+
+    it.each([
+      ['an id that is not a UUID', { params: { id: 'not-a-uuid' } }, 'id'],
+      ['a query string', { params, query: { force: 'true' } }, 'force'],
+      ['a body', { params, body: { date: '2026-12-05' } }, 'date']
+    ])('refuses %s', async (_case, parts, field) => {
+      expect(Object.keys(await errorsOf(request, parts))).toEqual([field]);
     });
   });
 

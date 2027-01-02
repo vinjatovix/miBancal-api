@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import httpStatus from 'http-status';
+import type { Mock } from 'vitest';
 
 import {
   getValidatedRequest,
@@ -48,8 +49,8 @@ const validRequestParts = (): RequestParts => ({
 const run = async (
   schemas: RequestSchemas,
   parts: RequestParts
-): Promise<{ next: jest.Mock; res: Response; req: Request }> => {
-  const next = jest.fn();
+): Promise<{ next: Mock; res: Response; req: Request }> => {
+  const next = vi.fn();
   const req = buildReq(parts);
   const res = buildRes();
 
@@ -61,8 +62,8 @@ const run = async (
 const captureRejection = async (
   schemas: RequestSchemas,
   parts: RequestParts
-): Promise<{ error: unknown; next: jest.Mock }> => {
-  const next = jest.fn();
+): Promise<{ error: unknown; next: Mock }> => {
+  const next = vi.fn();
 
   try {
     await validateRequest(schemas)(
@@ -321,7 +322,7 @@ describe('getValidatedRequest', () => {
     const parts = validRequestParts();
     const req = buildReq(parts);
     const res = buildRes();
-    const next = jest.fn();
+    const next = vi.fn();
     const schemas = {
       params: sampleParamsSchema(),
       body: sampleBodySchema()

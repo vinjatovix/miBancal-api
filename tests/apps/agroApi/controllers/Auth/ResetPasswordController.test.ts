@@ -33,9 +33,7 @@ describe('ResetPasswordController', () => {
   });
 
   it('passes the validated body to the use case and answers 204 No Content with no body', async () => {
-    const runSpy = jest
-      .spyOn(resetPassword, 'run')
-      .mockResolvedValue(undefined);
+    const runSpy = vi.spyOn(resetPassword, 'run').mockResolvedValue(undefined);
     const body = {
       token: 'some-token',
       password: 'NewPassword1!',

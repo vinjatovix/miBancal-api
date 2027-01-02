@@ -7,14 +7,14 @@ describe('MongoConfigFactory', () => {
   const mockEnvironment = (
     overrides: Partial<ReturnType<typeof mongoEnv.getMongoEnv>>
   ) => {
-    jest.spyOn(mongoEnv, 'getMongoEnv').mockReturnValue({
+    vi.spyOn(mongoEnv, 'getMongoEnv').mockReturnValue({
       ...originalGetMongoEnv(),
       ...overrides
     });
   };
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   describe('createConfig', () => {

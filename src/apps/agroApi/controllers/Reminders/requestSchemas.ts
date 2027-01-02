@@ -19,6 +19,17 @@ import {
   uuidItem
 } from '../../shared/listQuerySchema.js';
 import { emptyBody, emptyQuery } from '../../shared/requestSchemas.js';
+import {
+  fertilizationDetailsSchema,
+  harvestDetailsSchema,
+  mulchingDetailsSchema,
+  pruningDetailsSchema,
+  soilPreparationDetailsSchema,
+  treatmentDetailsSchema,
+  wateringDetailsSchema
+} from '../CultivationLogEntries/detailSchemas.js';
+
+export const MAX_HARVESTED_SPECIES = 50;
 
 const reminderIdParams = z.object({
   id: z.uuid()
@@ -137,6 +148,80 @@ const updateReminderBody = z
 export const updateReminderRequest = {
   params: reminderIdParams,
   body: updateReminderBody
+} satisfies RequestSchemas;
+
+// The bounds of the notes and of the weights are those of the log, and its
+// domain checks them.
+const workFields = {
+  date: daySchema,
+  notes: z.string().exactOptional()
+};
+
+const speciesHarvestSchema = harvestDetailsSchema.extend({
+  plantId: z.uuid()
+});
+
+const completeReminderBody = z.discriminatedUnion('type', [
+  z.strictObject({
+    ...workFields,
+    type: z.literal('watering'),
+    details: wateringDetailsSchema.exactOptional()
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('fertilization'),
+    details: fertilizationDetailsSchema
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('pruning'),
+    details: pruningDetailsSchema.exactOptional()
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('treatment'),
+    details: treatmentDetailsSchema
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('harvest'),
+    harvests: z.array(speciesHarvestSchema).min(1).max(MAX_HARVESTED_SPECIES)
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('weeding')
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('mulching'),
+    details: mulchingDetailsSchema.exactOptional()
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('staking')
+  }),
+  z.strictObject({
+    ...workFields,
+    type: z.literal('soilPreparation'),
+    details: soilPreparationDetailsSchema.exactOptional()
+  })
+]);
+
+export const completeReminderRequest = {
+  params: reminderIdParams,
+  body: completeReminderBody
+} satisfies RequestSchemas;
+
+export const getReminderCompletionRequest = {
+  params: reminderIdParams,
+  query: emptyQuery,
+  body: emptyBody
+} satisfies RequestSchemas;
+
+export const undoReminderCompletionRequest = {
+  params: reminderIdParams,
+  query: emptyQuery,
+  body: emptyBody
 } satisfies RequestSchemas;
 
 export const deleteReminderRequest = {

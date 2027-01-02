@@ -1,4 +1,5 @@
 import { v4 as uuidv4, v7 as uuidv7 } from 'uuid';
+import type { Mock } from 'vitest';
 
 import {
   ConsumerDispatcher,
@@ -10,7 +11,7 @@ import type { AppLogger } from '../../../../../src/Contexts/shared/plugins/index
 type FakeConsumer = {
   name: string;
   eventNames: ReadonlySet<string>;
-  handle: jest.Mock<Promise<void>, [KafkaDomainEventEnvelope]>;
+  handle: Mock<(...args: [KafkaDomainEventEnvelope]) => Promise<void>>;
 };
 
 const buildEnvelope = (
@@ -34,14 +35,15 @@ const buildConsumer = (
 ): FakeConsumer => ({
   name,
   eventNames: new Set(eventNames),
-  handle: jest.fn<Promise<void>, [KafkaDomainEventEnvelope]>(handleImpl)
+  handle:
+    vi.fn<(...args: [KafkaDomainEventEnvelope]) => Promise<void>>(handleImpl)
 });
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 describe('ConsumerDispatcher', () => {
@@ -176,7 +178,7 @@ describe('ConsumerDispatcher', () => {
     const consumerA: FakeConsumer = {
       name: 'consumer-a',
       eventNames: new Set(['A']),
-      handle: jest.fn((envelope: KafkaDomainEventEnvelope): Promise<void> => {
+      handle: vi.fn((envelope: KafkaDomainEventEnvelope): Promise<void> => {
         if (processedEventIds.has(envelope.eventId)) {
           return Promise.resolve();
         }
@@ -189,7 +191,7 @@ describe('ConsumerDispatcher', () => {
     const consumerB: FakeConsumer = {
       name: 'consumer-b',
       eventNames: new Set(['A']),
-      handle: jest.fn((_envelope: KafkaDomainEventEnvelope): Promise<void> => {
+      handle: vi.fn((_envelope: KafkaDomainEventEnvelope): Promise<void> => {
         consumerBAttempts += 1;
         if (consumerBAttempts === 1) {
           return Promise.reject(new Error('transient error in consumer-b'));

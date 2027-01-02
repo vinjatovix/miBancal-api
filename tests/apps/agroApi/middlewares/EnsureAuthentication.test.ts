@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { Mock } from 'vitest';
 
 import { EnsureAuthentication } from '../../../../src/apps/agroApi/middlewares/EnsureAuthentication.js';
 import {
@@ -14,15 +15,15 @@ import {
 import { buildFakeRequest } from './fixtures/requestLoggerFakes.js';
 
 type MockLogger = {
-  warn: jest.Mock;
-  error: jest.Mock;
-  info: jest.Mock;
-  debug: jest.Mock;
+  warn: Mock;
+  error: Mock;
+  info: Mock;
+  debug: Mock;
 };
 
 describe('EnsureAuthentication.run', () => {
   let res: Response;
-  let next: jest.Mock;
+  let next: Mock;
 
   const run = (
     dependencies: FakeAuthentication,
@@ -41,7 +42,7 @@ describe('EnsureAuthentication.run', () => {
 
   beforeEach(() => {
     res = { locals: {} } as Response;
-    next = jest.fn();
+    next = vi.fn();
   });
 
   it.each([
@@ -140,15 +141,15 @@ describe('EnsureAuthentication.run', () => {
 
 describe('EnsureAuthentication.isCatalogMaintainer', () => {
   const logger: MockLogger = {
-    warn: jest.fn(),
-    error: jest.fn(),
-    info: jest.fn(),
-    debug: jest.fn()
+    warn: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    debug: vi.fn()
   };
 
   const makeReq = (): Request =>
     ({
-      get: jest.fn().mockReturnValue('req-123'),
+      get: vi.fn().mockReturnValue('req-123'),
       method: 'POST',
       originalUrl: '/api/v1/plants',
       ip: '127.0.0.1',
@@ -157,7 +158,7 @@ describe('EnsureAuthentication.isCatalogMaintainer', () => {
     }) as unknown as Request;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it.each([
@@ -169,7 +170,7 @@ describe('EnsureAuthentication.isCatalogMaintainer', () => {
   ])('calls next when user holds authorized roles %j', (roles) => {
     const req = makeReq();
     const res = { locals: { user: { roles } } } as unknown as Response;
-    const next = jest.fn() as NextFunction;
+    const next = vi.fn() as NextFunction;
 
     EnsureAuthentication.isCatalogMaintainer({ logger }, req, res, next);
 
@@ -188,7 +189,7 @@ describe('EnsureAuthentication.isCatalogMaintainer', () => {
       const res = {
         locals: userPayload !== undefined ? { user: userPayload } : {}
       } as unknown as Response;
-      const next = jest.fn() as NextFunction;
+      const next = vi.fn() as NextFunction;
 
       expect(() => {
         EnsureAuthentication.isCatalogMaintainer({ logger }, req, res, next);

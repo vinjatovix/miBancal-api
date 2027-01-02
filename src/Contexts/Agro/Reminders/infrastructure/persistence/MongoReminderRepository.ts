@@ -14,6 +14,7 @@ import type { GardenAuthor } from '../../../shared/domain/GardenAuthor.js';
 import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { ReminderFilter } from '../../domain/entities/types/ReminderFilter.js';
 import type { ReminderPrimitives } from '../../domain/entities/types/ReminderPrimitives.js';
+import type { LoggedEntryKey } from '../../domain/LoggedAction.js';
 import type {
   ReminderListOptions,
   ReminderRepository
@@ -25,6 +26,8 @@ export type MongoReminderRepositoryDependencies = {
   db: Db;
   reminderPersistenceMapper: ReminderPersistenceMapper;
 };
+
+const ID_LIST_FIELDS = ['plantInstanceIds', 'recordedEntryIds'] as const;
 
 const NO_PAGINATION: PaginationParams = { page: 1, limit: 1 };
 
@@ -133,10 +136,16 @@ export class MongoReminderRepository
       patch.set.bedId = toMongoId(patch.set.bedId);
     }
 
-    if (Array.isArray(patch.set.plantInstanceIds)) {
-      patch.set.plantInstanceIds = (patch.set.plantInstanceIds as string[]).map(
-        (id) => toMongoId(id)
-      );
+    for (const field of ID_LIST_FIELDS) {
+      const ids = patch.set[field];
+      if (Array.isArray(ids)) {
+        patch.set[field] = (ids as string[]).map((id) => toMongoId(id));
+      }
+    }
+
+    const closing = patch.set.resolvedByEntry as LoggedEntryKey | undefined;
+    if (closing !== undefined) {
+      patch.set.resolvedByEntry = { ...closing, id: toMongoId(closing.id) };
     }
 
     return patch;
@@ -230,6 +239,38 @@ export class MongoReminderRepository
     });
   }
 
+  async findPendingFollowUpsOf(
+    userId: string,
+    reminderIds: readonly string[]
+  ): Promise<Reminder[]> {
+    if (reminderIds.length === 0) return [];
+
+    return this.findAllPending({
+      userId: toMongoId(userId),
+      'cause.previousReminderId': {
+        $in: reminderIds.map((id) => toMongoId(id))
+      }
+    });
+  }
+
+  // The ids find them and each link has its index. The instant, which tells two
+  // entries of the same id apart, is for the aggregate to compare.
+  async findClosedByEntry(
+    userId: string,
+    entry: LoggedEntryKey
+  ): Promise<Reminder[]> {
+    const ownerId = toMongoId(userId);
+    const entryId = toMongoId(entry.id);
+    const linked = await this.findAllMatching({
+      $or: [
+        { userId: ownerId, 'resolvedByEntry.id': entryId },
+        { userId: ownerId, recordedEntryIds: entryId }
+      ]
+    });
+
+    return linked.filter((reminder) => reminder.isClosedBy(entry));
+  }
+
   public override async delete(
     id: string,
     expectedVersion: number
@@ -240,11 +281,14 @@ export class MongoReminderRepository
   private async findAllPending(
     filter: Record<string, unknown>
   ): Promise<Reminder[]> {
+    return this.findAllMatching({ ...filter, status: 'pending' });
+  }
+
+  private async findAllMatching(
+    filter: Record<string, unknown>
+  ): Promise<Reminder[]> {
     const documents = await this.collection()
-      .find<MongoReminderDocument>(
-        { ...filter, status: 'pending' },
-        this.sessionOptions()
-      )
+      .find<MongoReminderDocument>(filter, this.sessionOptions())
       .toArray();
 
     return documents.map((document) => this.toDomain(document));

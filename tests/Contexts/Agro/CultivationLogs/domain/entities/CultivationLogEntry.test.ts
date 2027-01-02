@@ -9,7 +9,8 @@ import {
 import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import {
   type AutomaticWork,
-  CultivationLogEntry
+  CultivationLogEntry,
+  type RecordedWork
 } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
 import type {
   CropSnapshot,
@@ -527,6 +528,27 @@ describe('CultivationLogEntry', () => {
     });
   });
 
+  describe('recording the work of a reminder', () => {
+    it('keeps the same as work written by hand and announces nothing', () => {
+      const given = CultivationLogEntryMother.input(BED_WATERING);
+      const work: RecordedWork = {
+        recordedBy: CultivationLogEntryMother.AUTHOR,
+        id: randomCultivationLogEntryId(),
+        userId: randomUserId(),
+        bedId: createBedId(given.bedId ?? ''),
+        reported: ReportedWork.create(given, NOW),
+        recordedAt: NOW
+      };
+
+      const planned = CultivationLogEntry.recordPlanned(work);
+      const byHand = CultivationLogEntry.record(work);
+
+      expect(planned.toPrimitives()).toStrictEqual(byHand.toPrimitives());
+      expect(planned.pullDomainEvents()).toEqual([]);
+      expect(byHand.pullDomainEvents()).toHaveLength(1);
+    });
+  });
+
   describe('recording work with historical entity snapshots', () => {
     it('returns snapshots through getters when provided', () => {
       const {
@@ -998,7 +1020,7 @@ describe('CultivationLogEntry', () => {
     });
 
     it('announces nothing for a treatment refused for the category of its anomaly', () => {
-      const announce = jest.spyOn(AggregateRoot.prototype, 'record');
+      const announce = vi.spyOn(AggregateRoot.prototype, 'record');
 
       expect(
         domainErrorFields(() => recorded(BED_TREATMENT, 'disease'))
@@ -1224,7 +1246,7 @@ describe('CultivationLogEntry', () => {
   describe('finding the bed of work on a crop', () => {
     it('takes the bed the crop was in that day', () => {
       const bedOfThatDay = randomBedId();
-      const bedOn = jest.fn(() => bedOfThatDay);
+      const bedOn = vi.fn(() => bedOfThatDay);
       const reported = ReportedWork.create(
         CultivationLogEntryMother.input(CROP_WATERING),
         NOW
@@ -1249,8 +1271,8 @@ describe('CultivationLogEntry', () => {
 
     it('takes the destination of the move a transplant matches, whatever bed the crop ended that day in', () => {
       const details = CultivationLogEntryMother.detailsOf('transplant');
-      const bedOn = jest.fn();
-      const hasMoved = jest.fn(() => true);
+      const bedOn = vi.fn();
+      const hasMoved = vi.fn(() => true);
       const reported = ReportedWork.create(
         CultivationLogEntryMother.input(CROP_TRANSPLANT, { details }),
         NOW
@@ -1388,7 +1410,8 @@ describe('CultivationLogEntry', () => {
   describe('recording work that names an anomaly', () => {
     const treat = (
       target: string,
-      anomalyCategory?: AnomalyCategory
+      anomalyCategory?: AnomalyCategory,
+      write: 'record' | 'recordPlanned' = 'record'
     ): CultivationLogEntry => {
       const input = CultivationLogEntryMother.input(BED_TREATMENT, {
         details: {
@@ -1400,7 +1423,7 @@ describe('CultivationLogEntry', () => {
         }
       });
 
-      return CultivationLogEntry.record({
+      return CultivationLogEntry[write]({
         recordedBy: CultivationLogEntryMother.AUTHOR,
         id: randomCultivationLogEntryId(),
         userId: randomUserId(),
@@ -1440,6 +1463,12 @@ describe('CultivationLogEntry', () => {
         ]);
       }
     );
+
+    it('refuses in the same way the work of a reminder', () => {
+      expect(
+        domainErrorFields(() => treat('fungus', 'pest', 'recordPlanned'))
+      ).toEqual(['details.target']);
+    });
 
     it('accepts a treatment that names no anomaly', () => {
       expect(treat('pest').details).not.toHaveProperty('anomalySlug');

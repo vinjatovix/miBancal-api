@@ -20,7 +20,7 @@ const noEnvFile = (): void => undefined;
 describe('instrumentation marker', () => {
   afterEach(() => {
     Reflect.deleteProperty(globalThis, INSTRUMENTATION_LOADED);
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('should mark the process as instrumented on a global symbol', () => {
@@ -74,7 +74,7 @@ describe('instrumentation marker', () => {
   it('should read the endpoint after loading the env file', () => {
     const captured = captureTelemetryNotices();
     const env = buildTelemetryEnv();
-    const loadEnv = jest.fn(() => {
+    const loadEnv = vi.fn(() => {
       env.OTEL_EXPORTER_OTLP_ENDPOINT = LOCAL_OTLP_ENDPOINT;
     });
 

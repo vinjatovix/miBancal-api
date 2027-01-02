@@ -24,7 +24,7 @@ describe('UnlikePlantController', () => {
 
   it('answers 204 No Content when the unlike succeeds', async () => {
     const unlikePlant = {
-      execute: jest.fn().mockResolvedValue(undefined)
+      execute: vi.fn().mockResolvedValue(undefined)
     } as unknown as UnlikePlant;
     const controller = new UnlikePlantController({ unlikePlant });
     const req = buildRequest({ params: { plantId } });
@@ -42,7 +42,7 @@ describe('UnlikePlantController', () => {
   it('forwards a use case error to next', async () => {
     const error = new Error('Database error');
     const unlikePlant = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as UnlikePlant;
     const controller = new UnlikePlantController({ unlikePlant });
     const req = buildRequest({ params: { plantId } });
@@ -56,7 +56,7 @@ describe('UnlikePlantController', () => {
   });
 
   it('forwards an internal error to next when validation did not run', async () => {
-    const unlikePlant = { execute: jest.fn() } as unknown as UnlikePlant;
+    const unlikePlant = { execute: vi.fn() } as unknown as UnlikePlant;
     const controller = new UnlikePlantController({ unlikePlant });
     const req = buildRequest({ params: { plantId } });
     const { res } = buildResponse({ user });

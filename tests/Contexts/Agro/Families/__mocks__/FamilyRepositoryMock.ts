@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { Family } from '../../../../../src/Contexts/Agro/Families/domain/entities/Family.js';
 import type { FamilyRepository } from '../../../../../src/Contexts/Agro/Families/domain/repositories/interfaces/FamilyRepository.js';
 import type { FamilyPrimitives } from '../../../../../src/Contexts/Agro/Families/domain/types/FamilyPrimitives.js';
@@ -9,7 +11,7 @@ export class FamilyRepositoryMock
   extends BaseMongoCrudRepositoryMock<Family, FamilyPrimitives>
   implements FamilyRepository
 {
-  protected readonly findBySlugMock = jest.fn();
+  protected readonly findBySlugMock: Mock = vi.fn();
   findBySlug(slug: string): Promise<Nullable<Family>> {
     this.findBySlugMock(slug);
 

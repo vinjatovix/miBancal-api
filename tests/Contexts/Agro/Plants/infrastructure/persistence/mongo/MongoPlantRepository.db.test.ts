@@ -238,7 +238,7 @@ describe('MongoPlantRepository', () => {
       const plant = PlantFactory.random();
       await repository.save(plant);
       const current = plantDomainMapper.toPrimitives(plant);
-      const countSpy = jest.spyOn(Collection.prototype, 'countDocuments');
+      const countSpy = vi.spyOn(Collection.prototype, 'countDocuments');
 
       try {
         await repository.updateWithDiff(current, {
@@ -259,7 +259,7 @@ describe('MongoPlantRepository', () => {
       const plant = PlantFactory.random();
       await repository.save(plant);
       const current = plantDomainMapper.toPrimitives(plant);
-      const countSpy = jest.spyOn(Collection.prototype, 'countDocuments');
+      const countSpy = vi.spyOn(Collection.prototype, 'countDocuments');
 
       try {
         await expect(
@@ -286,7 +286,7 @@ describe('MongoPlantRepository', () => {
       const plant = PlantFactory.random();
       await repository.save(plant);
       const current = plantDomainMapper.toPrimitives(plant);
-      const updateSpy = jest
+      const updateSpy = vi
         .spyOn(Collection.prototype, 'updateOne')
         .mockRejectedValueOnce(
           new MongoServerError({

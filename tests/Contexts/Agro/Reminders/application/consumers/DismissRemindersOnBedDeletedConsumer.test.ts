@@ -29,13 +29,13 @@ const DELETED_AT = new Date('2026-12-08T10:15:30.000Z');
 const NOW = new Date('2026-12-08T10:15:31.000Z');
 
 describe('DismissRemindersOnBedDeletedConsumer', () => {
-  const claim = jest.fn<Promise<void>, [string, string, Date?]>();
-  const has = jest.fn<Promise<boolean>, [string, string]>();
+  const claim = vi.fn<(...args: [string, string, Date?]) => Promise<void>>();
+  const has = vi.fn<(...args: [string, string]) => Promise<boolean>>();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let reminderRepository: ReminderRepositoryMock;
@@ -47,7 +47,7 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
   const bedId = randomBedId();
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     claim.mockResolvedValue(undefined);
     has.mockResolvedValue(false);
     reminderRepository = new ReminderRepositoryMock();
@@ -57,11 +57,11 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
     const processedEventsRepository: ProcessedEventsRepository = {
       claim,
       has,
-      count: jest.fn().mockResolvedValue(0),
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      count: vi.fn().mockResolvedValue(0),
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
 
     consumer = new DismissRemindersOnBedDeletedConsumer({
@@ -245,9 +245,7 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
       'dismiss',
       reminderRepository.updateWithDiff.bind(reminderRepository)
     );
-    jest
-      .spyOn(reminderRepository, 'updateWithDiff')
-      .mockImplementation(dismiss);
+    vi.spyOn(reminderRepository, 'updateWithDiff').mockImplementation(dismiss);
     const envelope = bedDeletedEnvelope();
 
     await consumer.handle(envelope);
@@ -270,7 +268,7 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
   });
 
   it('acknowledges a bed without pending reminders without writing anything', async () => {
-    const write = jest.spyOn(reminderRepository, 'updateWithDiff');
+    const write = vi.spyOn(reminderRepository, 'updateWithDiff');
     const envelope = bedDeletedEnvelope();
 
     await consumer.handle(envelope);
@@ -298,7 +296,7 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
         bedId
       })
     );
-    const write = jest.spyOn(reminderRepository, 'updateWithDiff');
+    const write = vi.spyOn(reminderRepository, 'updateWithDiff');
     stored(ReminderMother.forCrop(bedId, crop, { userId: ownerId }));
 
     await consumer.handle(bedDeletedEnvelope());
@@ -340,9 +338,9 @@ describe('DismissRemindersOnBedDeletedConsumer', () => {
 
   it('leaves a concurrent change to be retried', async () => {
     stored(ReminderMother.forBed(bedId, { userId: ownerId }));
-    jest
-      .spyOn(reminderRepository, 'updateWithDiff')
-      .mockRejectedValue(new DomainConcurrentModificationException());
+    vi.spyOn(reminderRepository, 'updateWithDiff').mockRejectedValue(
+      new DomainConcurrentModificationException()
+    );
 
     await expect(consumer.handle(bedDeletedEnvelope())).rejects.toBeInstanceOf(
       DomainConcurrentModificationException

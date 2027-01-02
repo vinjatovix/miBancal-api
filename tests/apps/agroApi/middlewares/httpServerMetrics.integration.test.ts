@@ -15,10 +15,10 @@ import {
 } from '../../../Contexts/shared/infrastructure/telemetry/__fixtures__/inMemoryMetrics.js';
 
 class MockAppLogger implements AppLogger {
-  debug = jest.fn();
-  info = jest.fn();
-  warn = jest.fn();
-  error = jest.fn();
+  debug = vi.fn();
+  info = vi.fn();
+  warn = vi.fn();
+  error = vi.fn();
 }
 
 const DURATION_METRIC = 'http.server.request.duration';

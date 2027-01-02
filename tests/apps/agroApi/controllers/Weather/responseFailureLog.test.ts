@@ -9,7 +9,7 @@ import {
   fakeLogger
 } from '../../../../Contexts/shared/infrastructure/mailer/fakeLogger.js';
 
-jest.mock(
+vi.mock(
   '../../../../../src/apps/agroApi/middlewares/validateRequest.js',
   () => ({ getValidatedRequest: () => ({ query: {} }) })
 );
@@ -63,7 +63,7 @@ describe('a weather response that breaks its contract', () => {
     'should name the failing %s by its truncated cell',
     async (_name, build) => {
       const logger = fakeLogger();
-      const next: NextFunction = jest.fn();
+      const next: NextFunction = vi.fn();
 
       await build(logger).run({} as Request, {} as Response, next);
 
@@ -80,12 +80,12 @@ describe('a weather response that meets its contract', () => {
     ['forecast', forecastController],
     ['history', historyController]
   ])('should answer the %s with the whole cell', async (_name, build) => {
-    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
 
     await build(fakeLogger(), COORDINATES).run(
       {} as Request,
       res as unknown as Response,
-      jest.fn()
+      vi.fn()
     );
 
     expect(res.json).toHaveBeenCalledWith(

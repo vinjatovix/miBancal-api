@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { GetSeedLotGerminationRatio } from '../../../../../../src/Contexts/Agro/SeedLots/application/useCases/GetSeedLotGerminationRatio.js';
 import { DomainNotFoundException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';

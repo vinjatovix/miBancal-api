@@ -7,6 +7,7 @@ import type { GardenAuthor } from '../../../../shared/domain/GardenAuthor.js';
 import type { Reminder } from '../../entities/Reminder.js';
 import type { ReminderFilter } from '../../entities/types/ReminderFilter.js';
 import type { ReminderPrimitives } from '../../entities/types/ReminderPrimitives.js';
+import type { LoggedEntryKey } from '../../LoggedAction.js';
 
 export type ReminderListOptions = Partial<QueryOptions<ReminderFilter>>;
 
@@ -42,6 +43,13 @@ export interface ReminderRepository {
     userId: string,
     plantInstanceIds: string[]
   ): Promise<Reminder[]>;
+  /** Pending reminders of the owner that follow one of these. */
+  findPendingFollowUpsOf(
+    userId: string,
+    reminderIds: readonly string[]
+  ): Promise<Reminder[]>;
+  /** Those of the owner that are still closed by this entry. */
+  findClosedByEntry(userId: string, entry: LoggedEntryKey): Promise<Reminder[]>;
   updateWithDiff(
     current: ReminderPrimitives,
     updated: ReminderPrimitives

@@ -14,6 +14,7 @@ import type { CultivationLogEntryRepository } from '../../../CultivationLogs/dom
 import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { LoggedAction } from '../../domain/LoggedAction.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
+import { LaterWorkRule } from '../../domain/services/followUpDay.js';
 import {
   isWithinEarlyCompletion,
   remindersCompletedBy
@@ -26,7 +27,7 @@ import type {
   LoggedWork,
   LoggedWorkReader
 } from '../services/LoggedWorkReader.js';
-import type { NextWateringPlanner } from '../services/NextWateringPlanner.js';
+import type { LoggedWorkSettlement } from '../services/LoggedWorkSettlement.js';
 import { completeAllBySystem } from './completeAllBySystem.js';
 import { dismissAllBySystem } from './dismissAllBySystem.js';
 
@@ -36,7 +37,7 @@ export type UpdateRemindersOnWorkLoggedConsumerDependencies = {
   reminderRepository: ReminderRepository;
   loggedWorkReader: LoggedWorkReader;
   loggedWorkLedger: LoggedWorkLedger;
-  nextWateringPlanner: NextWateringPlanner;
+  loggedWorkSettlement: LoggedWorkSettlement;
   unitOfWork: UnitOfWork;
   logger: AppLogger;
   clock: () => Date;
@@ -58,7 +59,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
   private readonly reminderRepository: ReminderRepository;
   private readonly loggedWorkReader: LoggedWorkReader;
   private readonly loggedWorkLedger: LoggedWorkLedger;
-  private readonly nextWateringPlanner: NextWateringPlanner;
+  private readonly loggedWorkSettlement: LoggedWorkSettlement;
   private readonly clock: () => Date;
 
   constructor({
@@ -67,7 +68,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
     reminderRepository,
     loggedWorkReader,
     loggedWorkLedger,
-    nextWateringPlanner,
+    loggedWorkSettlement,
     unitOfWork,
     logger,
     clock
@@ -77,7 +78,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
     this.reminderRepository = reminderRepository;
     this.loggedWorkReader = loggedWorkReader;
     this.loggedWorkLedger = loggedWorkLedger;
-    this.nextWateringPlanner = nextWateringPlanner;
+    this.loggedWorkSettlement = loggedWorkSettlement;
     this.clock = clock;
   }
 
@@ -101,7 +102,7 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
     const work = await this.loggedWorkReader.read(entry, recorded.ownerId);
 
     return entry.type === 'recovery'
-      ? this.dismissTreatments(work)
+      ? this.dismissTreatments(entry, work)
       : this.reactToWork(entry, work);
   }
 
@@ -122,14 +123,16 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
       : undefined;
   }
 
-  private async dismissTreatments({
-    covered
-  }: LoggedWork): Promise<AppliedLogContext> {
+  private async dismissTreatments(
+    entry: CultivationLogEntry,
+    { covered }: LoggedWork
+  ): Promise<AppliedLogContext> {
     const dismissedReminders = await dismissAllBySystem(
       covered,
       'anomalyRecovered',
       this.clock(),
-      this.reminderRepository
+      this.reminderRepository,
+      entry
     );
 
     return { dismissedReminders };
@@ -147,21 +150,19 @@ export class UpdateRemindersOnWorkLoggedConsumer extends IdempotentDomainEventCo
     const completedReminders = await completeAllBySystem(
       groups.flatMap(({ completed }) => completed),
       this.clock(),
-      this.reminderRepository
+      this.reminderRepository,
+      entry
     );
-    await this.loggedWorkLedger.noteDay(entry);
-    if (entry.type !== 'watering') return { completedReminders };
-
-    const plannedReminders = await this.nextWateringPlanner.plan({
+    const planned = await this.loggedWorkSettlement.settle({
       entry,
       ownerId: entry.userId,
-      work,
-      groups,
-      laterWork
+      laterWorkRule: LaterWorkRule.STOPS_ONCE_REACTED,
+      wateringContext: () => Promise.resolve({ work, groups, laterWork })
     });
-    await this.loggedWorkLedger.note(entry);
 
-    return { completedReminders, plannedReminders };
+    return entry.type === 'watering'
+      ? { completedReminders, plannedReminders: planned.length }
+      : { completedReminders };
   }
 
   private async laterWork(

@@ -35,7 +35,7 @@ const planStages = (node: unknown): PlanNode[] => {
 const filterSentBy = async (
   read: () => Promise<unknown>
 ): Promise<Filter<Document>> => {
-  const findSpy = jest.spyOn(Collection.prototype, 'find');
+  const findSpy = vi.spyOn(Collection.prototype, 'find');
 
   try {
     await read();

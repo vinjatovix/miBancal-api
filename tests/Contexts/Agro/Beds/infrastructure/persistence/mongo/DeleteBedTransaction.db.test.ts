@@ -109,7 +109,7 @@ describe('DeleteBed transaction (integration)', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -152,9 +152,7 @@ describe('DeleteBed transaction (integration)', () => {
 
   it('keeps the bed active and stages nothing when staging the deletion fails', async () => {
     const bed = await seedBedWithCrops(3);
-    jest
-      .spyOn(outboxRepository, 'stage')
-      .mockRejectedValue(new ForcedFailure());
+    vi.spyOn(outboxRepository, 'stage').mockRejectedValue(new ForcedFailure());
 
     await expect(
       deleteBed().execute(bed.id, ownerOf(bed), [bed.version])

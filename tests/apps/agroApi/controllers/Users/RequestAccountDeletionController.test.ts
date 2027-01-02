@@ -13,10 +13,10 @@ import {
 } from '../../shared/fixtures/httpFakes.js';
 
 const silentLogger: AppLogger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 };
 
 describe('RequestAccountDeletionController', () => {
@@ -42,7 +42,7 @@ describe('RequestAccountDeletionController', () => {
   });
 
   it('asks the deletion of the session account and answers 202 Accepted with no body', async () => {
-    const executeSpy = jest
+    const executeSpy = vi
       .spyOn(requestAccountDeletion, 'execute')
       .mockResolvedValue(undefined);
     const { res, status, send, set } = buildResponse({ user: sessionUser });
@@ -59,7 +59,7 @@ describe('RequestAccountDeletionController', () => {
 
   it('forwards a failure of the use case to the error handler', async () => {
     const failure = new TypeError('storage unavailable');
-    jest.spyOn(requestAccountDeletion, 'execute').mockRejectedValue(failure);
+    vi.spyOn(requestAccountDeletion, 'execute').mockRejectedValue(failure);
     const { res, status } = buildResponse({ user: sessionUser });
     const next = buildNext();
 

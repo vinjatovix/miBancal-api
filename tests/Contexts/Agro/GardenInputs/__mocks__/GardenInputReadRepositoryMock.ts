@@ -25,12 +25,12 @@ const matchesAction = (
 ): boolean => expected === undefined || (actions?.includes(expected) ?? false);
 
 export class GardenInputReadRepositoryMock implements GardenInputReadRepository {
-  private readonly findByIdMock = jest.fn();
-  private readonly findActiveByIdMock = jest.fn();
-  private readonly findBySlugMock = jest.fn();
-  private readonly findActiveBySlugMock = jest.fn();
-  private readonly findAllMock = jest.fn();
-  private readonly findExistingSlugsMock = jest.fn();
+  private readonly findByIdMock = vi.fn();
+  private readonly findActiveByIdMock = vi.fn();
+  private readonly findBySlugMock = vi.fn();
+  private readonly findActiveBySlugMock = vi.fn();
+  private readonly findAllMock = vi.fn();
+  private readonly findExistingSlugsMock = vi.fn();
   private readonly storage = new Map<string, GardenInputReadView>();
 
   findById(

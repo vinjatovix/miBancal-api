@@ -112,7 +112,7 @@ describe('MongoSessionCheckReader', () => {
 
   it('reads both collections by id in one operation, without the password', async () => {
     const session = await storeSessionOf(UserMother.active());
-    const aggregate = jest.spyOn(Collection.prototype, 'aggregate');
+    const aggregate = vi.spyOn(Collection.prototype, 'aggregate');
     await reader.read(session.id);
     const calls = [...aggregate.mock.calls];
     aggregate.mockRestore();

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import type { MongoClient } from 'mongodb';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   CreateWeatherWorkerContainerDeps,
@@ -9,10 +9,10 @@ import { WeatherWorkerApp } from '../../../src/apps/weatherWorker/WeatherWorkerA
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/logger.plugin.js';
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const DEFAULT_CONFIG = {
@@ -63,33 +63,33 @@ const buildHarness = (
   let tickCallback: (() => void) | undefined;
 
   const scheduler = {
-    start: jest.fn((_interval: number, cb: () => void) => {
+    start: vi.fn((_interval: number, cb: () => void) => {
       tickCallback = cb;
     }),
-    stop: jest.fn()
+    stop: vi.fn()
   };
 
   const order: string[] = [];
   const backfillDueCells = {
-    execute: jest.fn(() => {
+    execute: vi.fn(() => {
       order.push('backfill');
       return runBackfill();
     })
   };
   const refreshDueClimatologies = {
-    execute: jest.fn((): Promise<void> => {
+    execute: vi.fn((): Promise<void> => {
       order.push('refresh');
       return Promise.resolve();
     })
   };
 
-  const close = jest.fn((): Promise<void> => Promise.resolve());
-  const db = jest.fn().mockReturnValue({});
+  const close = vi.fn((): Promise<void> => Promise.resolve());
+  const db = vi.fn().mockReturnValue({});
   const client = { db, close } as unknown as MongoClient;
 
-  const connect = jest.fn((): Promise<MongoClient> => Promise.resolve(client));
+  const connect = vi.fn((): Promise<MongoClient> => Promise.resolve(client));
 
-  const resolve = jest.fn((name: string) => {
+  const resolve = vi.fn((name: string) => {
     if (name === 'backfillDueCells') return backfillDueCells;
     if (name === 'refreshDueClimatologies') {
       return refreshDueClimatologies;
@@ -99,7 +99,7 @@ const buildHarness = (
   });
 
   const containerDeps: CreateWeatherWorkerContainerDeps[] = [];
-  const buildContainer = jest.fn(
+  const buildContainer = vi.fn(
     (deps: CreateWeatherWorkerContainerDeps): WeatherWorkerContainer => {
       containerDeps.push(deps);
       return { resolve } as unknown as WeatherWorkerContainer;
@@ -263,7 +263,7 @@ describe('WeatherWorkerApp', () => {
 
 describe('WeatherWorkerApp one-shot run', () => {
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('runs the backfill then the climatology refresh once and closes the connection, reporting success', async () => {
@@ -386,7 +386,7 @@ describe('WeatherWorkerApp one-shot run', () => {
     expect(logger.info).toHaveBeenCalledWith('Weather one-shot run started');
     expect(logger.info).toHaveBeenCalledWith('Weather one-shot run ended', {
       outcome: 'succeeded',
-      durationSeconds: expect.any(Number)
+      durationSeconds: expect.any(Number) as unknown
     });
   });
 
@@ -400,25 +400,25 @@ describe('WeatherWorkerApp one-shot run', () => {
     expect(logger.error).toHaveBeenCalledWith(
       'Weather one-shot run ended',
       undefined,
-      { outcome: 'failed', durationSeconds: expect.any(Number) }
+      { outcome: 'failed', durationSeconds: expect.any(Number) as unknown }
     );
   });
 
   it('stops at the maximum run duration, closes the connection at once and reports failure', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    vi.useFakeTimers({ toNotFake: ['setImmediate'] });
     const { app, close, refreshDueClimatologies, logger } = buildHarness(
       neverSettles,
       SHORT_RUN_LIMIT_MS
     );
 
     const run = app.runOnce();
-    await jest.advanceTimersByTimeAsync(SHORT_RUN_LIMIT_MS);
+    await vi.advanceTimersByTimeAsync(SHORT_RUN_LIMIT_MS);
     const outcome = await run;
 
     expect(logger.warn).toHaveBeenCalledWith(
       'Weather one-shot run stopped',
       undefined,
-      { reason: expect.stringContaining('maximum run duration') }
+      { reason: expect.stringContaining('maximum run duration') as unknown }
     );
     expect(close).toHaveBeenCalledTimes(1);
     expect(refreshDueClimatologies.execute).not.toHaveBeenCalled();
@@ -426,16 +426,16 @@ describe('WeatherWorkerApp one-shot run', () => {
   });
 
   it('clears the maximum duration timer when the run ends normally', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    vi.useFakeTimers({ toNotFake: ['setImmediate'] });
     const { app } = buildHarness(undefined, SHORT_RUN_LIMIT_MS);
 
     await app.runOnce();
 
-    expect(jest.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('starts no further step when the step in progress fails after the run was stopped', async () => {
-    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    vi.useFakeTimers({ toNotFake: ['setImmediate'] });
     const backfill = failingLater();
     const { app, refreshDueClimatologies } = buildHarness(
       () => backfill.promise,
@@ -443,7 +443,7 @@ describe('WeatherWorkerApp one-shot run', () => {
     );
 
     const run = app.runOnce();
-    await jest.advanceTimersByTimeAsync(SHORT_RUN_LIMIT_MS);
+    await vi.advanceTimersByTimeAsync(SHORT_RUN_LIMIT_MS);
     await run;
     backfill.fail(new Error('Connection closed'));
     await flushPromises();
@@ -462,7 +462,7 @@ describe('WeatherWorkerApp one-shot run', () => {
     expect(logger.warn).toHaveBeenCalledWith(
       'Weather one-shot run stopped',
       undefined,
-      { reason: expect.stringContaining('SIGTERM') }
+      { reason: expect.stringContaining('SIGTERM') as unknown }
     );
     expect(close).toHaveBeenCalledTimes(1);
     expect(outcome).toBe('failed');
@@ -478,11 +478,11 @@ describe('WeatherWorkerApp one-shot run', () => {
     await run;
 
     expect(close).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(logger.warn).mock.calls).toEqual([
+    expect(vi.mocked(logger.warn).mock.calls).toEqual([
       [
         'Weather one-shot run stopped',
         undefined,
-        { reason: expect.stringContaining('SIGTERM') }
+        { reason: expect.stringContaining('SIGTERM') as unknown }
       ]
     ]);
   });

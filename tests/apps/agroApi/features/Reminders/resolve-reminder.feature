@@ -407,3 +407,135 @@ Feature: Mark a care task as done or dismiss it
       | resolvedAt      | eq       | 2026-12-02T12:00:00.000Z |
       | version         | eq       | 1                        |
 
+  Scenario Outline: Completing a <type> by its status alone records nothing
+    Given a pending <type> reminder with id "5e000000-0000-4000-8000-000000000250" exists for the bed
+    And the gardener "lucia" is the user of the shared tests
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000250" with body
+      """
+      { "status": "completed" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the response body should contain
+      """
+      { "type": "<type>", "status": "completed", "version": 1 }
+      """
+    And the cultivation log of "lucia" should hold 0 entries
+    And exactly 1 reminder should be stored
+
+    Examples:
+      | type            |
+      | watering        |
+      | fertilization   |
+      | pruning         |
+      | treatment       |
+      | rotation        |
+      | harvest         |
+      | transplant      |
+      | weeding         |
+      | mulching        |
+      | staking         |
+      | soilPreparation |
+      | thinning        |
+      | prickingOut     |
+      | sowing          |
+
+  Scenario: Completing a watering by its status alone plans no other
+    Given a family exists
+    And the following named plants exist:
+      | key    | name   | knowledge.watering.frequency |
+      | tomato | Tomato | weekly                       |
+      | basil  | Basil  | daily                        |
+    And the gardener "lucia" is the user of the shared tests
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "b1" of the plant "basil" sown on "2026-03-10" grows in bed "North"
+    And a pending watering reminder with id "5e000000-0000-4000-8000-000000000250" exists for the bed "North"
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000250" with body
+      """
+      { "status": "completed" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the cultivation log of "lucia" should hold 0 entries
+    And no outbox records should be staged
+    And exactly 1 reminder should be stored
+
+  Scenario: Closing a harvest that is already in the log records it no second time
+    Given a family exists
+    And the following named plants exist:
+      | key    | name   | knowledge.watering.frequency |
+      | tomato | Tomato | weekly                       |
+      | basil  | Basil  | daily                        |
+    And the gardener "lucia" is the user of the shared tests
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "b1" of the plant "basil" sown on "2026-03-10" grows in bed "North"
+    And a pending harvest reminder with id "5e000000-0000-4000-8000-000000000250" exists for the bed "North"
+    And the cultivation log of the gardener "lucia" holds:
+      | name     | bed   | type    | date       |
+      | tomatoes | North | harvest | 2026-12-01 |
+      | leaves   | North | harvest | 2026-12-01 |
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000250" with body
+      """
+      { "status": "completed" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the cultivation log should be unchanged since it was seeded
+    And exactly 1 reminder should be stored
+
+  Scenario: Dismissing a pruning records nothing and plans nothing
+    Given a family exists
+    And the following named plants exist:
+      | key    | name   | knowledge.watering.frequency |
+      | tomato | Tomato | weekly                       |
+      | basil  | Basil  | daily                        |
+    And the gardener "lucia" is the user of the shared tests
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And a growing crop "c1" of the plant "tomato" sown on "2026-03-10" grows in bed "North"
+    And a growing crop "b1" of the plant "basil" sown on "2026-03-10" grows in bed "North"
+    And a pending pruning reminder with id "5e000000-0000-4000-8000-000000000250" exists for the bed "North"
+    When I use If-Match '"0"'
+    And I send a PATCH user request to "/api/v1/reminders/5e000000-0000-4000-8000-000000000250" with body
+      """
+      { "status": "dismissed" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the cultivation log of "lucia" should hold 0 entries
+    And exactly 1 reminder should be stored
+
+  Scenario Outline: A watering that <case> keeps its entry and its next one when its status becomes <status>
+    Given a family exists
+    And the gardener "lucia" is the user of the shared tests
+    And a location named "Garden" exists
+    And a raised_bed bed "North" of 100 by 100 cm exists in location "Garden"
+    And the gardener "lucia" has these waterings completed with their work:
+      | name     | entry    | next    | bed   | day        | closedBy   |
+      | watering | recorded | follows | North | 2026-12-10 | <closedBy> |
+    And I use If-Match '"1"'
+    When I send a PATCH user request to "/api/v1/reminders/<watering>" with body
+      """
+      { "status": "<status>" }
+      """
+    Then the response status code should be 200
+    And response matches OpenAPI contract
+    And the stored reminder "watering" should match:
+      | field   | operator | value    |
+      | status  | eq       | <status> |
+      | version | eq       | 2        |
+    And the reminder "follows" should be stored as it was seeded
+    And the stored cultivation log entry "<recorded>" should belong to "lucia" and name "lucia" as its author
+
+    Examples:
+      | case                              | closedBy | status    |
+      | recorded its work                 |          | pending   |
+      | was closed by an entry of the log | entry    | pending   |
+      | recorded its work                 |          | dismissed |

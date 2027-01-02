@@ -553,7 +553,7 @@ PlantInstance → Weather (Agro shared SiteWeatherReader port; OutlookSiteWeathe
 Locations → Weather (the same port, for the anomaly outlook: emergence windows and weather risks)
 Locations → Anomalies (reads the emergence models and the risk seasons with their infection criteria; the outlook is assembled in Anomalies/domain/outlook from Anomalies/domain/emergence and Anomalies/domain/weatherRisk)
 Reminders → Events (reacts to cultivation-log-entry.recorded)
-Reminders → CultivationLogs (reads the entry announced and the later ones)
+Reminders → CultivationLogs (reads the entry announced and the later ones, writes, replaces and deletes the entries of a completed reminder, and implements its port EntryDeletionFollower)
 Reminders → Plants (reads the watering interval of the catalog)
 Spatial → PlantRelations (uses graph to compile reports)
 PlantRelations → Domain (references Plant, User)
@@ -667,6 +667,8 @@ No mutation allowed
 - Reminders reference Beds and optional PlantInstances.
 - Deleting a Bed or soft-deleting a PlantInstance triggers automatic cascading invalidations (dismissal) of corresponding future Reminders.
 - Recording an entry in the cultivation log completes the Reminders that it covers, and a logged watering plans the next one. A `recovery` dismisses the pending treatments against its anomaly that it covers. The reaction is asynchronous ([Iteration 80](../../roadmap.md#iteration-80-reschedule-reminders-and-cancel-treatments-on-anomaly-recovery-via-kafka-events)).
+- Completing a Reminder with its work writes its entries in the cultivation log and plans the next watering, in one transaction of the API ([Iteration 80b](../../roadmap.md#iteration-80b-completing-a-reminder-records-the-work)). Undoing or correcting that completion deletes or replaces them in the same way ([Iteration 80c](../../roadmap.md#iteration-80c-undo-a-completed-reminder-and-its-log-entry-together)).
+- Deleting an entry can reopen the Reminders that it closed. `DeleteCultivationLogEntry` calls the port `EntryDeletionFollower` of CultivationLogs, which `RemindersClosedByEntry` of Reminders implements. So the cultivation log does not depend on the Reminders.
 
 ---
 

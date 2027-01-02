@@ -15,7 +15,7 @@ const deferredTask = () => {
     resolve = done;
   });
 
-  return { task: jest.fn(() => promise), resolve };
+  return { task: vi.fn(() => promise), resolve };
 };
 
 describe('InProcessBackgroundTasks', () => {

@@ -10,7 +10,7 @@ Contract-driven REST API for agricultural asset management.
 - TypeScript v6.x (Strict typing, no `any`)
 - MongoDB (native driver, `migrate-mongo` migrations)
 - Awilix (Dependency injection)
-- Jest (Unit) & Cucumber (Acceptance / Gherkin features)
+- Vitest (Unit) & Cucumber (Acceptance / Gherkin features)
 
 ## Key Conventions
 
@@ -24,7 +24,7 @@ Contract-driven REST API for agricultural asset management.
 - **Contract Testing:** HTTP responses must match the OpenAPI contract (`assertResponseMatchesOpenApi` / Gherkin step).
 - **Acceptance Test Setup:** In Gherkin scenarios, call the API only in the `When` step under test. Build prior state (created, updated, soft-deleted…) in `Given` steps with seeders/DB helpers (e.g. `a soft-deleted bed exists for the current user`), never with setup `PATCH`/`DELETE` requests, so scenarios don't depend on unrelated rules such as `If-Match` versions.
 - **Dependency Injection:** Config in `src/apps/agroApi/container.ts`. Use constructor injection. When you add, remove, or rename an explicit registration (`buildExplicitRegistrations`) or an event subscription, update `EXPLICIT_NAMES` in `scripts/wiringIntrospection.ts` in the same change and delete any now-orphaned handler/source files and their tests. The `commit-msg` hook runs `validate-wiring` (cradle ↔ container sync) but NOT the `container.test.ts` keys assertion, so a stale `EXPLICIT_NAMES` entry only fails at `pre-push`; run the `no-db` suite before closing.
-- **Test Groups:** A Jest file opens a real Mongo connection if and only if it is named `*.db.test.ts` (project `db`); every other `*.test.ts` is in `no-db`, where a real `connect()` fails at once. Database tests build their components with `createDbTestContext` (`tests/shared/infrastructure/persistence/mongo/dbTestContext.ts`), never `createAppContainer`. `npm run test:unit:nodb` needs no database. Never use `--forceExit`; a leak fails the file and points to `npm run test:unit:leaks`. `TEST_LOGS=1` prints application logs during tests.
+- **Test Groups:** A test file opens a real Mongo connection if and only if it is named `*.db.test.ts` (project `db`); every other `*.test.ts` is in `no-db`, where a real `connect()` fails at once. Database tests build their components with `createDbTestContext` (`tests/shared/infrastructure/persistence/mongo/dbTestContext.ts`), never `createAppContainer`. `npm run test:unit:nodb` needs no database. Never use `--dangerouslyIgnoreUnhandledErrors`; a leak fails the file and points to `npm run test:unit:leaks`. `TEST_LOGS=1` prints application logs during tests.
 - **Imports Order:**
   1. **External dependencies** (from `package.json`): Node.js built-ins, then npm packages, **all alphabetical**.
   2. **Barrel imports** (from `index.ts` files): Distant/parent contexts/domains, **alphabetical**.
@@ -36,7 +36,7 @@ Contract-driven REST API for agricultural asset management.
   - snake_case identifiers or unquoted keys in every file that the lint reads (external names go as string values in a wire-name table at the provider boundary, or in a test fixture factory), and `_` in any file name;
   - driver values or the db test context in a no-db test, and `createAppContainer` in a db test;
   - a suppression that is not line-scoped, names no rule or has no `-- <rationale>`, and one that suppresses nothing;
-  - spec, plan or task ids in Jest and Gherkin titles (pattern in `scripts/conventionPatterns.json`), and `--forceExit` in any `package.json` script;
+  - spec, plan or task ids in unit test and Gherkin titles (pattern in `scripts/conventionPatterns.json`), and `--dangerouslyIgnoreUnhandledErrors` in any `package.json` script;
   - in `docs/roadmap.md`: an entry without one status in the form `✅ Delivered`, `🟡 Partial` or `⬜ Pending`, a table of phases or a "Next up" that disagrees with the statuses, and a link to a section or file that does not exist. A new file linked from the roadmap must be in the git index (`git add`), because the check reads what git tracks.
 - **Stays to review:** no persisted `null`, comments that say why and not what, `Given` steps that build state without calling the API, factories instead of inline test objects, no business rules in request validation, PATCH semantics, and exact error strings in test assertions.
 

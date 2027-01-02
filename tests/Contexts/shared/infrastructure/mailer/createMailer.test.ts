@@ -24,8 +24,8 @@ const settingsWith = (
 
 const build = (nodeEnv: string, settings: MailerSettings) => {
   const logger = fakeLogger();
-  const fetchMock = jest
-    .fn<Promise<Response>, Parameters<typeof fetch>>()
+  const fetchMock = vi
+    .fn<typeof fetch>()
     .mockResolvedValue(Response.json({ id: random.uuid() }));
   const create = () =>
     createMailer({

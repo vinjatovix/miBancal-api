@@ -13,21 +13,21 @@ const CONSUMER_NAME = 'location-deleted-contents-cascade';
 const OCCURRED_AT = '2026-12-17T12:00:00.000Z';
 
 describe('DeleteContentsOnLocationDeletedConsumer', () => {
-  const claim = jest.fn<Promise<void>, [string, string, Date?]>();
-  const has = jest.fn<Promise<boolean>, [string, string]>();
-  const deleteContentsOf = jest.fn();
-  const run = jest.fn();
+  const claim = vi.fn<(...args: [string, string, Date?]) => Promise<void>>();
+  const has = vi.fn<(...args: [string, string]) => Promise<boolean>>();
+  const deleteContentsOf = vi.fn();
+  const run = vi.fn();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let consumer: DeleteContentsOnLocationDeletedConsumer;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     claim.mockResolvedValue(undefined);
     has.mockResolvedValue(false);
     deleteContentsOf.mockResolvedValue({
@@ -39,11 +39,11 @@ describe('DeleteContentsOnLocationDeletedConsumer', () => {
     const processedEventsRepository: ProcessedEventsRepository = {
       claim,
       has,
-      count: jest.fn().mockResolvedValue(0),
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      count: vi.fn().mockResolvedValue(0),
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
     const locationContentsCascade = {
       deleteContentsOf

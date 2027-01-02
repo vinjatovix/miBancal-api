@@ -7,7 +7,9 @@ import { up as createRemindersCropIndex } from '../../../../../../migrations/scr
 import { up as createRemindersBedIndex } from '../../../../../../migrations/scripts/20261208130000-create-reminders-bed-index.js';
 import { up as replaceRemindersCropIndex } from '../../../../../../migrations/scripts/20261209121000-replace-reminders-crop-index.js';
 import { up as createSharedWorkIndexes } from '../../../../../../migrations/scripts/20261227120000-create-shared-work-indexes.js';
+import { up as createEntryLinkIndexes } from '../../../../../../migrations/scripts/20270102120000-create-reminder-entry-link-indexes.js';
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import type { BedReach } from '../../../../../../src/Contexts/Agro/LocationSharing/domain/GardenReach.js';
 import {
   type PlantInstanceId,
@@ -44,7 +46,10 @@ import {
   executionOfTheOnlyFind,
   planOfTheOnlyFind
 } from '../../../../../shared/infrastructure/persistence/mongo/queryPlan.js';
-import { ReminderMother } from '../../domain/mothers/ReminderMother.js';
+import {
+  ReminderMother,
+  type ReminderOverrides
+} from '../../domain/mothers/ReminderMother.js';
 
 let context: DbTestContext;
 let repository: ReminderRepository;
@@ -112,6 +117,7 @@ describe('MongoReminderRepository', () => {
     await createRemindersBedIndex(db);
     await replaceRemindersCropIndex(db);
     await createSharedWorkIndexes(db);
+    await createEntryLinkIndexes(db);
     repository =
       context.container.resolve<ReminderRepository>('reminderRepository');
     unitOfWork = context.container.resolve<UnitOfWork>('unitOfWork');
@@ -337,7 +343,7 @@ describe('MongoReminderRepository', () => {
 
     it('should answer an empty page without asking the database for an empty reach', async () => {
       await createAll([ReminderMother.pendingForBed()]);
-      const find = jest.spyOn(FindCursor.prototype, 'toArray');
+      const find = vi.spyOn(FindCursor.prototype, 'toArray');
 
       try {
         const page = await repository.listWithin(
@@ -469,6 +475,51 @@ describe('MongoReminderRepository', () => {
       expect(await storedDocument(reminder.id)).not.toHaveProperty(
         'notesByOther'
       );
+    });
+  });
+
+  describe('the entries of the work of a reminder', () => {
+    const recordedEntryIds = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const storedIds = recordedEntryIds.map((id) => toMongoId(id));
+
+    it('should be stored by a creation as UUID binaries and read back', async () => {
+      const reminder = ReminderMother.completed({ recordedEntryIds });
+
+      await repository.create(reminder);
+
+      expect((await storedDocument(reminder.id))?.recordedEntryIds).toEqual(
+        storedIds
+      );
+      expect(
+        (await repository.findOfAnyOwnerById(reminder.id))?.toPrimitives()
+      ).toEqual(reminder.toPrimitives());
+    });
+
+    it('should be stored by an update, and removed without null when it is reopened', async () => {
+      const reminder = ReminderMother.pendingForBed();
+      await repository.create(reminder);
+
+      await writeChange(reminder, (pending) => {
+        pending.completeWithWork(recordedEntryIds, ACTOR, AT);
+      });
+
+      expect((await storedDocument(reminder.id))?.recordedEntryIds).toEqual(
+        storedIds
+      );
+      expect(
+        (await repository.findOfAnyOwnerById(reminder.id))?.toPrimitives()
+      ).toEqual(reminder.toPrimitives());
+
+      await writeChange(reminder, (completed) => {
+        completed.reopen(ACTOR, AT);
+      });
+
+      const reopened = await storedDocument(reminder.id);
+      expect(reopened).not.toHaveProperty('recordedEntryIds');
+      expect(hasNoNull(reopened)).toBe(true);
     });
   });
 
@@ -1189,7 +1240,7 @@ describe('MongoReminderRepository', () => {
     it('should return nothing without asking the database when no crop is given', async () => {
       const userId = randomUserId();
       await createAll([ReminderMother.pendingForCrop({ userId })]);
-      const find = jest.spyOn(FindCursor.prototype, 'toArray');
+      const find = vi.spyOn(FindCursor.prototype, 'toArray');
 
       try {
         const found = await repository.findPendingForCrops(userId, []);
@@ -1215,6 +1266,188 @@ describe('MongoReminderRepository', () => {
       ]);
 
       expect(found).toEqual([]);
+    });
+  });
+
+  describe('findPendingFollowUpsOf', () => {
+    it('finds both parts that follow the same reminder, and nothing else', async () => {
+      const userId = randomUserId();
+      const previous = randomReminderId();
+      const parts = [
+        ReminderMother.systemFollowUp(previous, { userId }),
+        ReminderMother.systemFollowUp(previous, { userId })
+      ];
+      const completed = ReminderMother.systemFollowUp(previous, { userId });
+      completed.complete(ACTOR, AT);
+      await createAll([
+        ...parts,
+        completed,
+        ReminderMother.systemFollowUp(randomReminderId(), { userId }),
+        ReminderMother.systemFollowUp(previous, { userId: randomUserId() }),
+        ReminderMother.pendingForBed({ userId })
+      ]);
+
+      expect(
+        idsOf(await repository.findPendingFollowUpsOf(userId, [previous]))
+      ).toEqual(idsOf(parts));
+      expect(await repository.findPendingFollowUpsOf(userId, [])).toEqual([]);
+    });
+
+    it('reads only the pending reminders of the owner, from the state index', async () => {
+      const userId = randomUserId();
+      const previous = randomReminderId();
+      const beds = [randomBedId(), randomBedId(), randomBedId()];
+      const finished = Array.from({ length: 3000 }, (_, index) =>
+        ReminderMother.completed({
+          userId,
+          bedId: beds[index % beds.length] ?? randomBedId(),
+          scheduledDate: CalendarDate.parse('2026-01-01', 'day')
+            .addDays(index % 365)
+            .toString()
+        })
+      );
+      const pending = beds.map((bedId) =>
+        ReminderMother.pendingForBed({ userId, bedId })
+      );
+      const next = ReminderMother.systemFollowUp(previous, { userId });
+      await reminders().insertMany(
+        [...finished, ...pending, next].map((reminder) =>
+          reminderPersistenceMapper.toMongoDocument(reminder)
+        )
+      );
+
+      const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+        'reminders',
+        () => repository.findPendingFollowUpsOf(userId, [previous])
+      );
+
+      expect(stages).toContainEqual({
+        stage: 'IXSCAN',
+        indexName: 'reminders_userId_status_scheduledDate'
+      });
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalDocsExamined).toBe(pending.length + 1);
+    });
+  });
+
+  describe('findClosedByEntry', () => {
+    const entry = { id: randomCultivationLogEntryId(), recordedAt: AT };
+
+    const closedBySystem = (
+      overrides: ReminderOverrides,
+      by = entry
+    ): Reminder => {
+      const reminder = ReminderMother.pendingForBed(overrides);
+      reminder.completeBySystem(ReminderMother.SYSTEM_AT, by);
+
+      return reminder;
+    };
+
+    const completedWithWork = (
+      overrides: ReminderOverrides,
+      { id, recordedAt } = entry
+    ): Reminder => {
+      const reminder = ReminderMother.pendingForBed(overrides);
+      reminder.completeWithWork(
+        [randomCultivationLogEntryId(), id],
+        ACTOR,
+        recordedAt
+      );
+
+      return reminder;
+    };
+
+    it('finds those closed by the entry through each link, and nothing else', async () => {
+      const userId = randomUserId();
+      const stranger = randomUserId();
+      const recordedAgain = { ...entry, recordedAt: ReminderMother.SYSTEM_AT };
+      const another = { ...entry, id: randomCultivationLogEntryId() };
+      const dismissed = ReminderMother.pendingForBed({ userId });
+      dismissed.dismissBySystem('anomalyRecovered', AT, entry);
+      const closed = [
+        closedBySystem({ userId }),
+        completedWithWork({ userId }),
+        dismissed
+      ];
+      await createAll([
+        ...closed,
+        closedBySystem({ userId: stranger }),
+        completedWithWork({ userId: stranger }),
+        closedBySystem({ userId }, recordedAgain),
+        completedWithWork({ userId }, recordedAgain),
+        closedBySystem({ userId }, another),
+        completedWithWork({ userId }, another),
+        ReminderMother.completedBySystem({ userId }),
+        ReminderMother.pendingForBed({ userId })
+      ]);
+
+      expect(idsOf(await repository.findClosedByEntry(userId, entry))).toEqual(
+        idsOf(closed)
+      );
+    });
+
+    it('reads each link from its own index among many other reminders of the owner', async () => {
+      const userId = randomUserId();
+      const beds = [randomBedId(), randomBedId(), randomBedId()];
+      const others = Array.from({ length: 1000 }, (_, index) => {
+        const overrides = { userId, bedId: beds[index % beds.length]! };
+        const another = { ...entry, id: randomCultivationLogEntryId() };
+        const build = [
+          () => ReminderMother.completed(overrides),
+          () => closedBySystem(overrides, another),
+          () => completedWithWork(overrides, another)
+        ][index % 3]!;
+
+        return build();
+      });
+      const closed = [
+        closedBySystem({ userId }),
+        completedWithWork({ userId })
+      ];
+      await reminders().insertMany(
+        [...others, ...closed].map((reminder) =>
+          reminderPersistenceMapper.toMongoDocument(reminder)
+        )
+      );
+
+      const { stages, totalDocsExamined } = await executionOfTheOnlyFind(
+        'reminders',
+        () => repository.findClosedByEntry(userId, entry)
+      );
+
+      for (const indexName of [
+        'reminders_userId_resolvedByEntry',
+        'reminders_userId_recordedEntryIds'
+      ]) {
+        expect(stages).toContainEqual({ stage: 'IXSCAN', indexName });
+      }
+      expect(stages.map(({ stage }) => stage)).not.toContain('COLLSCAN');
+      expect(totalDocsExamined).toBe(closed.length);
+    });
+
+    it('writes the link with its id as a UUID binary and removes it without a null', async () => {
+      const reminder = ReminderMother.pendingForBed();
+      await repository.create(reminder);
+
+      await writeChange(reminder, (pending) => {
+        pending.completeBySystem(ReminderMother.SYSTEM_AT, entry);
+      });
+
+      expect((await storedDocument(reminder.id))?.resolvedByEntry).toEqual({
+        id: toMongoId(entry.id),
+        recordedAt: entry.recordedAt
+      });
+      expect(
+        idsOf(await repository.findClosedByEntry(reminder.userId, entry))
+      ).toEqual([reminder.id]);
+
+      await writeChange(reminder, (completed) => {
+        completed.reopen(ACTOR, AT);
+      });
+
+      const reopened = await storedDocument(reminder.id);
+      expect(reopened).not.toHaveProperty('resolvedByEntry');
+      expect(hasNoNull(reopened)).toBe(true);
     });
   });
 

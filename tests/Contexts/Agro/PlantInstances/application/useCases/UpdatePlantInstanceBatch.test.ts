@@ -148,17 +148,17 @@ describe('UpdatePlantInstanceBatch', () => {
       'raiseBed',
       bedRepository.conditionalIncrementVersion.bind(bedRepository)
     );
-    jest
-      .spyOn(bedRepository, 'conditionalIncrementVersion')
-      .mockImplementation(raiseBed);
+    vi.spyOn(bedRepository, 'conditionalIncrementVersion').mockImplementation(
+      raiseBed
+    );
 
     const updateWithDiff = unitOfWork.trace(
       'updateWithDiff',
       plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
     );
-    jest
-      .spyOn(plantInstanceRepository, 'updateWithDiff')
-      .mockImplementation(updateWithDiff);
+    vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+      updateWithDiff
+    );
 
     await useCase.execute(
       {
@@ -268,7 +268,7 @@ describe('UpdatePlantInstanceBatch', () => {
     });
     plantInstanceRepository.addToStorage(crop);
 
-    const spatialSpy = jest.spyOn(spatialService, 'validateBatchMovement');
+    const spatialSpy = vi.spyOn(spatialService, 'validateBatchMovement');
 
     const input = {
       items: [
@@ -669,7 +669,7 @@ describe('UpdatePlantInstanceBatch', () => {
 
     it('refuses the batch when an item cannot be converted and writes nothing', async () => {
       const { bed, first, second } = seedCrops();
-      const write = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+      const write = vi.spyOn(plantInstanceRepository, 'updateWithDiff');
 
       const rejection = useCase.execute(
         {
@@ -1012,7 +1012,7 @@ describe('UpdatePlantInstanceBatch', () => {
         'follow',
         cropStartLog.follow.bind(cropStartLog)
       );
-      jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+      vi.spyOn(cropStartLog, 'follow').mockImplementation(follow);
 
       const updated = await useCase.execute(
         {
@@ -1089,12 +1089,13 @@ describe('UpdatePlantInstanceBatch', () => {
     it('answers the stored versions when the unit of work repeats', async () => {
       const [, crop] = storedCrops();
       unitOfWork.retryWorkOnce();
-      jest
-        .spyOn(plantInstanceRepository, 'updateWithDiff')
-        .mockResolvedValue('written');
-      jest
-        .spyOn(bedRepository, 'conditionalIncrementVersion')
-        .mockResolvedValue();
+      vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockResolvedValue(
+        'written'
+      );
+      vi.spyOn(
+        bedRepository,
+        'conditionalIncrementVersion'
+      ).mockResolvedValue();
 
       const updated = await useCase.execute(
         { items: [{ id: crop!.id, version: 0, sownHere: true }] },

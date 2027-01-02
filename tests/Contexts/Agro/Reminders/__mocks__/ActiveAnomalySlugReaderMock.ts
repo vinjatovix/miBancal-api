@@ -1,7 +1,9 @@
+import type { Mock } from 'vitest';
+
 import type { ActiveAnomalySlugReader } from '../../../../../src/Contexts/Agro/Reminders/application/queries/ActiveAnomalySlugReader.js';
 
 export class ActiveAnomalySlugReaderMock implements ActiveAnomalySlugReader {
-  readonly findExistingSlugsMock = jest.fn();
+  readonly findExistingSlugsMock: Mock = vi.fn();
   private readonly active = new Set<string>();
 
   findExistingSlugs(slugs: readonly string[]): Promise<readonly string[]> {

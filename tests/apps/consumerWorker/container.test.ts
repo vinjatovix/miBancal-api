@@ -26,6 +26,7 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../../src/Contexts/Agr
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import { MongoReminderRepository } from '../../../src/Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
 import { MongoAuthRepository } from '../../../src/Contexts/Auth/infrastructure/persistence/MongoAuthRepository.js';
@@ -59,18 +60,18 @@ import {
 
 describe('createConsumerContainer', () => {
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
-  const collection = jest.fn().mockReturnValue({});
+  const collection = vi.fn().mockReturnValue({});
   const db = { collection } as unknown as Parameters<
     typeof createConsumerContainer
   >[0]['db'];
   const client = {
-    db: jest.fn().mockReturnValue(db)
+    db: vi.fn().mockReturnValue(db)
   } as unknown as MongoClient;
 
   const consumerConfig = {
@@ -252,10 +253,10 @@ describe('createConsumerContainer', () => {
     const bedEmptiedConsumer = container.resolve<DomainEventConsumer>(
       'dismissRemindersOnBedEmptiedConsumer'
     );
-    const cropSpy = jest
+    const cropSpy = vi
       .spyOn(cropRemovedConsumer, 'handle')
       .mockResolvedValue(undefined);
-    const bedSpy = jest
+    const bedSpy = vi
       .spyOn(bedEmptiedConsumer, 'handle')
       .mockResolvedValue(undefined);
 
@@ -294,13 +295,13 @@ describe('createConsumerContainer', () => {
     const alignmentConsumer = container.resolve<DomainEventConsumer>(
       'alignRemindersOnCropTransplantedConsumer'
     );
-    const alignmentSpy = jest
+    const alignmentSpy = vi
       .spyOn(alignmentConsumer, 'handle')
       .mockResolvedValue(undefined);
-    const cropSpy = jest
+    const cropSpy = vi
       .spyOn(cropRemovedConsumer, 'handle')
       .mockResolvedValue(undefined);
-    const bedSpy = jest
+    const bedSpy = vi
       .spyOn(bedEmptiedConsumer, 'handle')
       .mockResolvedValue(undefined);
 
@@ -369,6 +370,9 @@ describe('createConsumerContainer', () => {
     expect(container.resolve('nextWateringPlanner')).toBeInstanceOf(
       NextWateringPlanner
     );
+    expect(container.resolve('loggedWorkSettlement')).toBeInstanceOf(
+      LoggedWorkSettlement
+    );
     expect(
       container.resolve('updateRemindersOnWorkLoggedConsumer')
     ).toBeInstanceOf(UpdateRemindersOnWorkLoggedConsumer);
@@ -390,7 +394,7 @@ describe('createConsumerContainer', () => {
         'dismissRemindersOnBedDeletedConsumer'
       )
     ].map((consumer) =>
-      jest.spyOn(consumer, 'handle').mockResolvedValue(undefined)
+      vi.spyOn(consumer, 'handle').mockResolvedValue(undefined)
     );
 
     await container.resolve<ConsumerDispatcher>('consumerDispatcher').dispatch({
@@ -443,7 +447,7 @@ describe('createConsumerContainer', () => {
 
     const plantLikesCounterConsumer =
       container.resolve<PlantLikesCounterConsumer>('plantLikesCounterConsumer');
-    const handleSpy = jest
+    const handleSpy = vi
       .spyOn(plantLikesCounterConsumer, 'handle')
       .mockResolvedValue(undefined);
 
@@ -577,12 +581,10 @@ describe('createConsumerContainer', () => {
         logger,
         consumerConfig
       });
-      jest
-        .spyOn(
-          container.resolve<KafkaMessagePublisher>('messagePublisher'),
-          'send'
-        )
-        .mockResolvedValue(undefined);
+      vi.spyOn(
+        container.resolve<KafkaMessagePublisher>('messagePublisher'),
+        'send'
+      ).mockResolvedValue(undefined);
 
       await container
         .resolve<RetryRouter>('retryRouter')

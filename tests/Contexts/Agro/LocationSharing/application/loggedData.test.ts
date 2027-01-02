@@ -1,7 +1,9 @@
 import type { NextFunction } from 'express';
+import type { Mock } from 'vitest';
 
 import { errorHandler } from '../../../../../src/apps/agroApi/middlewares/errorHandler.js';
 import type { BedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { LogEntryComposer } from '../../../../../src/Contexts/Agro/CultivationLogs/application/services/LogEntryComposer.js';
 import { DeleteCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/DeleteCultivationLogEntry.js';
 import { RecordCultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/RecordCultivationLogEntry.js';
 import { MailerLocationInvitationNotifier } from '../../../../../src/Contexts/Agro/LocationSharing/application/notifications/MailerLocationInvitationNotifier.js';
@@ -10,6 +12,7 @@ import { DeclineLocationInvitation } from '../../../../../src/Contexts/Agro/Loca
 import { InviteToLocation } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/InviteToLocation.js';
 import { LeaveLocation } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/LeaveLocation.js';
 import { RevokeLocationEditor } from '../../../../../src/Contexts/Agro/LocationSharing/application/useCases/RevokeLocationEditor.js';
+import { ReminderReopener } from '../../../../../src/Contexts/Agro/Reminders/application/services/ReminderReopener.js';
 import { CreateReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/CreateReminder.js';
 import { DeleteReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/DeleteReminder.js';
 import { UpdateReminder } from '../../../../../src/Contexts/Agro/Reminders/application/useCases/UpdateReminder.js';
@@ -152,7 +155,7 @@ describe('what sharing a location logs', () => {
       refusal,
       buildRequest(),
       res,
-      jest.fn() as NextFunction
+      vi.fn() as NextFunction
     );
 
     expect(refusal.stack).not.toContain(REFUSED_EMAIL);
@@ -165,7 +168,7 @@ describe('what sharing a location logs', () => {
     const DAY = new Date('2026-12-10T18:20:00.000Z');
     let entries: CultivationLogEntryRepositoryMock;
     let reminders: ReminderRepositoryMock;
-    let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+    let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
     let bedId: BedId;
 
     const answersTo = async (
@@ -179,7 +182,7 @@ describe('what sharing a location logs', () => {
             error as Error,
             buildRequest(),
             res,
-            jest.fn() as NextFunction
+            vi.fn() as NextFunction
           );
         });
         const [answer] = status.mock.calls as [number][];
@@ -194,13 +197,15 @@ describe('what sharing a location logs', () => {
 
       return new RecordCultivationLogEntry({
         cultivationLogEntryRepository: entries,
-        bedRepository,
-        locationRepository,
-        gardenAccess,
-        plantRepository: new PlantRepositoryMock(),
-        gardenInputRepository: new GardenInputRepositoryMock(),
-        anomalyRepository: new AnomalyRepositoryMock(),
-        eventBus: { publish, subscribe: jest.fn() },
+        logEntryComposer: new LogEntryComposer({
+          bedRepository,
+          locationRepository,
+          gardenAccess,
+          plantRepository: new PlantRepositoryMock(),
+          gardenInputRepository: new GardenInputRepositoryMock(),
+          anomalyRepository: new AnomalyRepositoryMock()
+        }),
+        eventBus: { publish, subscribe: vi.fn() },
         unitOfWork: desk.unitOfWork,
         clock: () => DAY
       }).execute(
@@ -238,6 +243,7 @@ describe('what sharing a location logs', () => {
         gardenAccess: desk.garden.gardenAccess,
         bedRepository: desk.garden.bedRepository,
         plantInstanceRepository: desk.garden.plantInstanceRepository,
+        entryDeletionFollower: { follow: () => Promise.resolve() },
         unitOfWork: new UnitOfWorkMock(),
         clock: () => new Date()
       }).execute({ id, userId, username });
@@ -257,7 +263,11 @@ describe('what sharing a location logs', () => {
     ) =>
       new UpdateReminder({
         reminderRepository: reminders,
-        plantInstanceRepository: desk.garden.plantInstanceRepository,
+        reminderReopener: new ReminderReopener({
+          reminderRepository: reminders,
+          plantInstanceRepository: desk.garden.plantInstanceRepository,
+          gardenAccess: desk.garden.gardenAccess
+        }),
         gardenAccess: desk.garden.gardenAccess,
         unitOfWork: desk.unitOfWork,
         clock: () => DAY
@@ -279,7 +289,9 @@ describe('what sharing a location logs', () => {
     beforeEach(() => {
       entries = new CultivationLogEntryRepositoryMock();
       reminders = new ReminderRepositoryMock();
-      publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
+      publish = vi
+        .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+        .mockResolvedValue();
       bedId = desk.garden.addBed(desk.garden.shared).id;
     });
 

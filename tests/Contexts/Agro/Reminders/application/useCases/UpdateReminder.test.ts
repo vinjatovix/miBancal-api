@@ -4,6 +4,7 @@ import {
   CropEndReason,
   CropGrowthStatus
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
+import { ReminderReopener } from '../../../../../../src/Contexts/Agro/Reminders/application/services/ReminderReopener.js';
 import type { UpdateReminderInput } from '../../../../../../src/Contexts/Agro/Reminders/application/useCases/interfaces/UpdateReminderInput.js';
 import { UpdateReminder } from '../../../../../../src/Contexts/Agro/Reminders/application/useCases/UpdateReminder.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -42,7 +43,11 @@ describe('UpdateReminder', () => {
     unitOfWork = new UnitOfWorkMock();
     useCase = new UpdateReminder({
       reminderRepository: reminders,
-      plantInstanceRepository: garden.plantInstanceRepository,
+      reminderReopener: new ReminderReopener({
+        reminderRepository: reminders,
+        plantInstanceRepository: garden.plantInstanceRepository,
+        gardenAccess: garden.gardenAccess
+      }),
       gardenAccess: garden.gardenAccess,
       unitOfWork,
       clock: () => NOW
@@ -338,7 +343,7 @@ describe('UpdateReminder', () => {
 
     it('should start each attempt from what was stored', async () => {
       unitOfWork.retryWorkOnce();
-      const write = jest
+      const write = vi
         .spyOn(reminders, 'updateWithDiff')
         .mockResolvedValue('written');
       const reminder = finishedFor([growingIn(garden.addBed(garden.shared))]);
@@ -374,7 +379,7 @@ describe('UpdateReminder', () => {
       const hidden = garden.addBed(garden.unshared);
       const reminder = finishedFor([crop]);
       const run = unitOfWork.run.bind(unitOfWork);
-      jest.spyOn(unitOfWork, 'run').mockImplementation((work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation((work) => {
         garden.plantInstanceRepository.addToStorage(
           PlantInstanceMother.create({
             id: crop.id,
@@ -394,9 +399,9 @@ describe('UpdateReminder', () => {
     });
 
     it('should answer stale when it changed before the write', async () => {
-      jest
-        .spyOn(reminders, 'updateWithDiff')
-        .mockRejectedValue(new DomainStaleVersionException('changed'));
+      vi.spyOn(reminders, 'updateWithDiff').mockRejectedValue(
+        new DomainStaleVersionException('changed')
+      );
 
       await expect(
         changeAs(garden.owner, finishedFor([growingIn(home)]))

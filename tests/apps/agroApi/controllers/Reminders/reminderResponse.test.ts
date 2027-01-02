@@ -6,6 +6,7 @@ import {
   listedReminderResponseSchema,
   reminderResponseSchema
 } from '../../../../../src/apps/agroApi/controllers/Reminders/responseSchemas.js';
+import { randomCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomLocationId } from '../../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -80,6 +81,42 @@ describe('toReminderResponse', () => {
 
     expect(body).toMatchObject({ notes: 'Use rain water' });
     expect(body).not.toHaveProperty('notesByOther');
+  });
+
+  it('does not tell which entries hold its work', () => {
+    const body = asJson(
+      ReminderMother.completed({
+        recordedEntryIds: [randomCultivationLogEntryId()]
+      })
+    );
+
+    expect(body).toMatchObject({ status: 'completed' });
+    expect(body).not.toHaveProperty('recordedEntryIds');
+  });
+
+  it('does not tell that a person changed a plan of the system', () => {
+    const reminder = ReminderMother.systemFollowUp(randomReminderId());
+    reminder.complete(ReminderMother.ACTOR, ReminderMother.RESOLVED_AT);
+
+    const body = asJson(reminder);
+
+    expect(body).toMatchObject({ status: 'completed', origin: 'system' });
+    expect(body).not.toHaveProperty('changedByPerson');
+    expect(reminderResponseSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('does not tell which entry of the log closed it', () => {
+    const reminder = ReminderMother.pendingForBed();
+    reminder.completeBySystem(ReminderMother.SYSTEM_AT, {
+      id: randomCultivationLogEntryId(),
+      recordedAt: ReminderMother.RESOLVED_AT
+    });
+
+    const body = asJson(reminder);
+
+    expect(body).toMatchObject({ resolutionCode: 'actionLogged' });
+    expect(body).not.toHaveProperty('resolvedByEntry');
+    expect(reminderResponseSchema.safeParse(body).success).toBe(true);
   });
 
   it('nests the audit metadata as ISO instants and carries the version', () => {

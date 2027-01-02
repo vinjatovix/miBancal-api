@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { OutageNoticingSpanExporter } from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingSpanExporter.js';
 import {
   EXPORT_FAILED,
@@ -14,8 +16,8 @@ import { captureNoticesByLevel } from './__fixtures__/telemetryNotices.js';
 describe('OutageNoticingSpanExporter', () => {
   let inner: FakeSpanExporter;
   let exporter: OutageNoticingSpanExporter;
-  let warn: jest.Mock;
-  let info: jest.Mock;
+  let warn: Mock;
+  let info: Mock;
 
   beforeEach(() => {
     inner = buildFakeSpanExporter();
@@ -24,11 +26,11 @@ describe('OutageNoticingSpanExporter', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
-  const exportOnce = (): jest.Mock => {
-    const resultCallback = jest.fn();
+  const exportOnce = (): Mock => {
+    const resultCallback = vi.fn();
     exporter.export([], resultCallback);
     return resultCallback;
   };
@@ -84,7 +86,7 @@ describe('OutageNoticingSpanExporter', () => {
   it('should pass the spans on and delegate shutdown and flush', async () => {
     const spans = [buildReadableSpan()];
 
-    exporter.export(spans, jest.fn());
+    exporter.export(spans, vi.fn());
     await exporter.forceFlush();
     await exporter.shutdown();
 

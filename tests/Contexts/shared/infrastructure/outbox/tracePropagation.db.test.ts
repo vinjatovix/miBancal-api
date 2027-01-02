@@ -49,7 +49,7 @@ import {
   type TestTracing
 } from '../telemetry/__fixtures__/testTracing.js';
 
-jest.setTimeout(60_000);
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
 const SUFFIX = `${Date.now()}`;
 const TOPIC = `agro.domain.events.trace-${SUFFIX}`;
@@ -77,10 +77,10 @@ const CONSUMER_CONFIG: ConsumerConfig = {
 };
 
 const noopLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const sleep = (ms: number): Promise<void> =>
@@ -166,8 +166,8 @@ const buildApp = (): ConsumerWorkerApp => {
       retryContext,
       logger,
       consumerFailureMetrics: {
-        messageRetried: jest.fn(),
-        messageDeadLettered: jest.fn()
+        messageRetried: vi.fn(),
+        messageDeadLettered: vi.fn()
       }
     }),
     consumerDispatcher: {

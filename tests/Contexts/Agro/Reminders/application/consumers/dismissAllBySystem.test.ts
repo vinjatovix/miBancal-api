@@ -1,3 +1,4 @@
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { dismissAllBySystem } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/dismissAllBySystem.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import {
@@ -44,13 +45,39 @@ describe('dismissAllBySystem', () => {
     }
   });
 
+  it('links them to an entry of the log only when one dismisses them', async () => {
+    const entry = { id: randomCultivationLogEntryId(), recordedAt: AT };
+    const [byEntry, byTheBed] = [
+      ReminderMother.pendingForBed(),
+      ReminderMother.pendingForBed()
+    ];
+    stored(byEntry, byTheBed);
+
+    await dismissAllBySystem(
+      [byEntry],
+      'anomalyRecovered',
+      AT,
+      repository,
+      entry
+    );
+    await dismissAllBySystem([byTheBed], 'bedRemoved', AT, repository);
+
+    expect(repository.getStoredPrimitives(byEntry.id)).toHaveProperty(
+      'resolvedByEntry',
+      entry
+    );
+    expect(repository.getStoredPrimitives(byTheBed.id)).not.toHaveProperty(
+      'resolvedByEntry'
+    );
+  });
+
   it('writes each reminder once, in order, from its state before the dismissal', async () => {
     const reminders = stored(
       ReminderMother.pendingForBed(),
       ReminderMother.pendingForBed()
     );
     const seeded = reminders.map((reminder) => reminder.toPrimitives());
-    const write = jest.spyOn(repository, 'updateWithDiff');
+    const write = vi.spyOn(repository, 'updateWithDiff');
 
     await dismissAllBySystem(reminders, 'bedEmptied', AT, repository);
 
@@ -79,7 +106,7 @@ describe('dismissAllBySystem', () => {
   });
 
   it('writes nothing for an empty list', async () => {
-    const write = jest.spyOn(repository, 'updateWithDiff');
+    const write = vi.spyOn(repository, 'updateWithDiff');
 
     const count = await dismissAllBySystem([], 'bedRemoved', AT, repository);
 
@@ -89,9 +116,9 @@ describe('dismissAllBySystem', () => {
 
   it('asks for a retry when a reminder changed after it was read', async () => {
     const reminders = stored(ReminderMother.pendingForBed());
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValue(new DomainStaleVersionException());
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValue(
+      new DomainStaleVersionException()
+    );
 
     await expect(
       dismissAllBySystem(reminders, 'bedRemoved', AT, repository)
@@ -103,7 +130,7 @@ describe('dismissAllBySystem', () => {
     ['any other failure', new DomainNotFoundException('Reminder not found')]
   ])('lets %s through unchanged', async (_case, failure) => {
     const reminders = stored(ReminderMother.pendingForBed());
-    jest.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
 
     await expect(
       dismissAllBySystem(reminders, 'bedRemoved', AT, repository)

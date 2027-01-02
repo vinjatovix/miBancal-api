@@ -1,5 +1,9 @@
+export { CompleteReminderController } from './CompleteReminderController.js';
+export { CorrectReminderCompletionController } from './CorrectReminderCompletionController.js';
 export { CreateReminderController } from './CreateReminderController.js';
 export { DeleteReminderController } from './DeleteReminderController.js';
 export { GetReminderByIdController } from './GetReminderByIdController.js';
+export { GetReminderCompletionController } from './GetReminderCompletionController.js';
 export { ListRemindersController } from './ListRemindersController.js';
+export { UndoReminderCompletionController } from './UndoReminderCompletionController.js';
 export { UpdateReminderController } from './UpdateReminderController.js';

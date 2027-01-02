@@ -7,7 +7,11 @@ import type { Reminder } from '../../domain/entities/Reminder.js';
 import type { LoggedEntry, WorkedCrop } from '../../domain/LoggedAction.js';
 import { randomReminderId } from '../../domain/ReminderId.js';
 import type { ReminderRepository } from '../../domain/repositories/interfaces/ReminderRepository.js';
-import { followUpDay } from '../../domain/services/followUpDay.js';
+import {
+  followUpDay,
+  LaterWorkRule,
+  latestWorkDay
+} from '../../domain/services/followUpDay.js';
 import {
   byAgendaOrder,
   type CompletedTarget
@@ -30,6 +34,7 @@ export type CompletedWaterings = {
   work: LoggedWork;
   groups: readonly CompletedTarget[];
   laterWork: readonly LoggedEntry[];
+  laterWorkRule: LaterWorkRule;
 };
 
 type NextWatering = {
@@ -70,9 +75,9 @@ export class NextWateringPlanner {
     this.clock = clock;
   }
 
-  async plan(watered: CompletedWaterings): Promise<number> {
+  async plan(watered: CompletedWaterings): Promise<Reminder[]> {
     const wanted = await this.wantedNext(watered);
-    if (wanted.length === 0) return 0;
+    if (wanted.length === 0) return [];
 
     const catalog = await this.catalogFor(wanted, watered.ownerId);
     const next = wanted.flatMap((watering) =>
@@ -82,7 +87,7 @@ export class NextWateringPlanner {
       await this.reminderRepository.create(reminder); // NOSONAR: MongoDB client sessions cannot execute concurrent operations within a transaction
     }
 
-    return next.length;
+    return next;
   }
 
   private async wantedNext(
@@ -137,11 +142,15 @@ export class NextWateringPlanner {
 
   private async dayToCountFrom(
     target: ReminderTarget,
-    { entry, work, laterWork }: CompletedWaterings
+    { entry, work, laterWork, laterWorkRule }: CompletedWaterings
   ): Promise<CalendarDate | undefined> {
     const sameTarget = laterWork.filter((later) =>
       work.coverage.covers(later, target)
     );
+    if (laterWorkRule === LaterWorkRule.COUNTS_FROM_LATEST) {
+      return latestWorkDay(entry, sameTarget);
+    }
+
     const answered: { action: LoggedEntry; reacted: boolean }[] = [];
 
     for (const action of sameTarget) {

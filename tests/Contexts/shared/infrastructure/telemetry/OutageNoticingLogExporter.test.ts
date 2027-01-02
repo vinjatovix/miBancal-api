@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { OutageNoticingLogExporter } from '../../../../../src/Contexts/shared/infrastructure/telemetry/OutageNoticingLogExporter.js';
 import {
   buildFakeLogExporter,
@@ -12,8 +14,8 @@ import { captureNoticesByLevel } from './__fixtures__/telemetryNotices.js';
 describe('OutageNoticingLogExporter', () => {
   let inner: FakeLogExporter;
   let exporter: OutageNoticingLogExporter;
-  let warn: jest.Mock;
-  let info: jest.Mock;
+  let warn: Mock;
+  let info: Mock;
 
   beforeEach(() => {
     inner = buildFakeLogExporter();
@@ -22,11 +24,11 @@ describe('OutageNoticingLogExporter', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
-  const exportOnce = (): jest.Mock => {
-    const resultCallback = jest.fn();
+  const exportOnce = (): Mock => {
+    const resultCallback = vi.fn();
     exporter.export([], resultCallback);
     return resultCallback;
   };
@@ -101,7 +103,7 @@ describe('OutageNoticingLogExporter', () => {
       buildLogRecord('Bed deleted')
     ];
 
-    exporter.export(records, jest.fn());
+    exporter.export(records, vi.fn());
 
     expect(inner.export).toHaveBeenCalledWith(records, expect.any(Function));
   });

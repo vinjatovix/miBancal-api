@@ -147,17 +147,15 @@ describe('PlacePlantInstanceBatch', () => {
       'raiseBed',
       bedRepository.conditionalIncrementVersion.bind(bedRepository)
     );
-    jest
-      .spyOn(bedRepository, 'conditionalIncrementVersion')
-      .mockImplementation(raiseBed);
+    vi.spyOn(bedRepository, 'conditionalIncrementVersion').mockImplementation(
+      raiseBed
+    );
 
     const saveMany = unitOfWork.trace(
       'saveMany',
       plantInstanceRepository.saveMany.bind(plantInstanceRepository)
     );
-    jest
-      .spyOn(plantInstanceRepository, 'saveMany')
-      .mockImplementation(saveMany);
+    vi.spyOn(plantInstanceRepository, 'saveMany').mockImplementation(saveMany);
 
     await useCase.execute(
       {
@@ -815,7 +813,7 @@ describe('PlacePlantInstanceBatch', () => {
         'follow',
         cropStartLog.follow.bind(cropStartLog)
       );
-      jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+      vi.spyOn(cropStartLog, 'follow').mockImplementation(follow);
 
       const [first, , third] = await useCase.execute(
         inputOf({ sownHere: true }, {}, { sownHere: true }),

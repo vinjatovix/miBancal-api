@@ -7,7 +7,7 @@ import {
   sleep
 } from './__fixtures__/outboxWorkerHarness.js';
 
-jest.setTimeout(90_000);
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
 
 const ABOVE_EVERY_ID = 'ffffffff-ffff-7fff-bfff-ffffffffffff';
 const BELOW_EVERY_ID = '00000000-0000-7000-8000-000000000000';

@@ -21,10 +21,10 @@ const flushPromises = (): Promise<void> =>
   });
 
 const buildHarness = () => {
-  const attempt = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const disconnect = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
-  const wait = jest
-    .fn<Promise<void>, [number, AbortSignal]>()
+  const attempt = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const disconnect = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
+  const wait = vi
+    .fn<(...args: [number, AbortSignal]) => Promise<void>>()
     .mockResolvedValue(undefined);
   const logger = fakeLogger();
   const abort = new AbortController();
@@ -154,16 +154,16 @@ describe('joinWithRetry', () => {
   });
 
   it('stops waiting for a disconnection after 15 seconds and tries again', async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       const { join, failTimes, attempt, disconnect, logger } = buildHarness();
       failTimes(1);
       disconnect.mockReturnValueOnce(deferred().promise);
       const outcome = join();
 
-      await jest.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
+      await vi.advanceTimersByTimeAsync(CLOSE_LIMIT_MS - 1);
       expect(attempt).toHaveBeenCalledTimes(1);
-      await jest.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1);
 
       await expect(outcome).resolves.toBe('joined');
       expect(logger.warn).toHaveBeenLastCalledWith(
@@ -172,7 +172,7 @@ describe('joinWithRetry', () => {
       );
       expect(attempt).toHaveBeenCalledTimes(2);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

@@ -67,7 +67,7 @@ describe('ListAnomalies', () => {
 
   it('serves a repeated public listing from cache without re-querying', async () => {
     repository.addToStorage(AnomalyReadViewMother.base());
-    const findAll = jest.spyOn(repository, 'findAll');
+    const findAll = vi.spyOn(repository, 'findAll');
 
     await useCase.execute(undefined);
     await useCase.execute(undefined);
@@ -77,7 +77,7 @@ describe('ListAnomalies', () => {
 
   it('re-queries after the catalog generation is bumped', async () => {
     repository.addToStorage(AnomalyReadViewMother.base());
-    const findAll = jest.spyOn(repository, 'findAll');
+    const findAll = vi.spyOn(repository, 'findAll');
 
     await useCase.execute(undefined);
     await cache.bumpGeneration('agro:v1:anomalies');
@@ -115,7 +115,7 @@ describe('ListAnomalies', () => {
 
     it('reads and caches the listing as if there were no include', async () => {
       storedPage();
-      const findAll = jest.spyOn(repository, 'findAll');
+      const findAll = vi.spyOn(repository, 'findAll');
 
       await useCase.execute(undefined, { query: { include: ['remedies'] } });
       await useCase.execute(undefined);
@@ -128,7 +128,7 @@ describe('ListAnomalies', () => {
 
     it('embeds the whole page after the cached read with one lookup', async () => {
       storedPage();
-      const findAll = jest.spyOn(repository, 'findAll');
+      const findAll = vi.spyOn(repository, 'findAll');
 
       await useCase.execute(undefined);
       const { data } = await useCase.execute(undefined, {
@@ -180,7 +180,7 @@ describe('ListAnomalies', () => {
 
     it('forwards filter, sort, pagination and fields and keeps the pagination', async () => {
       storedPage();
-      const findAll = jest.spyOn(repository, 'findAll');
+      const findAll = vi.spyOn(repository, 'findAll');
 
       const page = await useCase.execute(curator, {
         query: {

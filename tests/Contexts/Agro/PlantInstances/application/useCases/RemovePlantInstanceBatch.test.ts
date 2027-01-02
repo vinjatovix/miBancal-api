@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { RemovePlantInstanceBatch } from '../../../../../../src/Contexts/Agro/PlantInstances/application/useCases/RemovePlantInstanceBatch.js';
 import type { PlantInstance } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/entities/PlantInstance.js';
 import {
@@ -36,7 +38,7 @@ describe('RemovePlantInstanceBatch', () => {
   let plantRepository: PlantRepositoryMock;
   let plantInstanceRepository: PlantInstanceRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
-  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
+  let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
   let cropStartLog: CropStartLogMock;
   let thinningLog: ThinningLogMock;
   let useCase: RemovePlantInstanceBatch;
@@ -53,8 +55,10 @@ describe('RemovePlantInstanceBatch', () => {
     plantRepository = new PlantRepositoryMock();
     plantInstanceRepository = new PlantInstanceRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
-    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    const eventBus: EventBus = { publish, subscribe: jest.fn() };
+    publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    const eventBus: EventBus = { publish, subscribe: vi.fn() };
     cropStartLog = new CropStartLogMock();
     thinningLog = new ThinningLogMock();
 
@@ -140,17 +144,17 @@ describe('RemovePlantInstanceBatch', () => {
       'raiseBed',
       bedRepository.conditionalIncrementVersion.bind(bedRepository)
     );
-    jest
-      .spyOn(bedRepository, 'conditionalIncrementVersion')
-      .mockImplementation(raiseBed);
+    vi.spyOn(bedRepository, 'conditionalIncrementVersion').mockImplementation(
+      raiseBed
+    );
 
     const updateWithDiff = unitOfWork.trace(
       'updateWithDiff',
       plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
     );
-    jest
-      .spyOn(plantInstanceRepository, 'updateWithDiff')
-      .mockImplementation(updateWithDiff);
+    vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+      updateWithDiff
+    );
 
     await useCase.execute(
       {
@@ -374,7 +378,7 @@ describe('RemovePlantInstanceBatch', () => {
           cropIds: [firstId = '', secondId = ''],
           bedVersion
         } = seedCropsSownOn('2026-03-10', 2);
-        const writes = jest.spyOn(plantInstanceRepository, 'updateWithDiff');
+        const writes = vi.spyOn(plantInstanceRepository, 'updateWithDiff');
 
         const rejection = await useCase
           .execute(
@@ -432,9 +436,9 @@ describe('RemovePlantInstanceBatch', () => {
         'updateWithDiff',
         plantInstanceRepository.updateWithDiff.bind(plantInstanceRepository)
       );
-      jest
-        .spyOn(plantInstanceRepository, 'updateWithDiff')
-        .mockImplementation(updateWithDiff);
+      vi.spyOn(plantInstanceRepository, 'updateWithDiff').mockImplementation(
+        updateWithDiff
+      );
       publish.mockImplementation(
         unitOfWork.trace('publish', (): Promise<void> => Promise.resolve())
       );
@@ -475,10 +479,11 @@ describe('RemovePlantInstanceBatch', () => {
     it('announces every removal again when the unit retries its work', async () => {
       const crops = seedCrops(2);
       // The mock has no rollback, so a replayed bed raise would conflict.
-      jest
-        .spyOn(bedRepository, 'conditionalIncrementVersion')
-        .mockResolvedValue();
-      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+      vi.spyOn(
+        bedRepository,
+        'conditionalIncrementVersion'
+      ).mockResolvedValue();
+      vi.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
         await work();
         return work();
       });
@@ -522,7 +527,7 @@ describe('RemovePlantInstanceBatch', () => {
       'follow',
       cropStartLog.follow.bind(cropStartLog)
     );
-    jest.spyOn(cropStartLog, 'follow').mockImplementation(follow);
+    vi.spyOn(cropStartLog, 'follow').mockImplementation(follow);
 
     await useCase.execute(
       {
@@ -600,7 +605,7 @@ describe('RemovePlantInstanceBatch', () => {
         'record',
         thinningLog.record.bind(thinningLog)
       );
-      jest.spyOn(thinningLog, 'record').mockImplementation(record);
+      vi.spyOn(thinningLog, 'record').mockImplementation(record);
 
       await useCase.execute(
         {
@@ -671,7 +676,7 @@ describe('RemovePlantInstanceBatch', () => {
       });
       plantInstanceRepository.addToStorage(crop);
       const failure = new DomainConflictException('busy');
-      jest.spyOn(thinningLog, 'record').mockRejectedValue(failure);
+      vi.spyOn(thinningLog, 'record').mockRejectedValue(failure);
 
       await expect(
         useCase.execute(

@@ -10,7 +10,7 @@ describe('cacheAside', () => {
   it('returns the cached value without calling the loader on a hit', async () => {
     const cache = buildCache();
     await cache.set('hit-key', { id: 1 }, 60);
-    const loader = jest.fn(() => Promise.resolve({ id: 2 }));
+    const loader = vi.fn(() => Promise.resolve({ id: 2 }));
 
     const result = await cacheAside(cache, 'hit-key', 60, loader);
 
@@ -20,7 +20,7 @@ describe('cacheAside', () => {
 
   it('runs the loader on a miss, stores the result, and returns it', async () => {
     const cache = buildCache();
-    const loader = jest.fn(() => Promise.resolve({ id: 42 }));
+    const loader = vi.fn(() => Promise.resolve({ id: 42 }));
 
     const result = await cacheAside(cache, 'miss-key', 60, loader);
 
@@ -31,7 +31,7 @@ describe('cacheAside', () => {
 
   it('does not run the loader again once the value is cached', async () => {
     const cache = buildCache();
-    const loader = jest.fn(() => Promise.resolve({ id: 7 }));
+    const loader = vi.fn(() => Promise.resolve({ id: 7 }));
 
     await cacheAside(cache, 'warm-key', 60, loader);
     await cacheAside(cache, 'warm-key', 60, loader);
@@ -41,14 +41,14 @@ describe('cacheAside', () => {
 
   it('propagates a loader rejection and does not cache it', async () => {
     const cache = buildCache();
-    const failing = jest.fn(() => Promise.reject(new Error('db down')));
+    const failing = vi.fn(() => Promise.reject(new Error('db down')));
 
     await expect(cacheAside(cache, 'fail-key', 60, failing)).rejects.toThrow(
       'db down'
     );
     await expect(cache.get('fail-key')).resolves.toBeNull();
 
-    const ok = jest.fn(() => Promise.resolve({ id: 1 }));
+    const ok = vi.fn(() => Promise.resolve({ id: 1 }));
     await expect(cacheAside(cache, 'fail-key', 60, ok)).resolves.toEqual({
       id: 1
     });
@@ -61,7 +61,7 @@ describe('cacheAside', () => {
     const loaderPromise = new Promise<{ id: number }>((resolve) => {
       resolveLoader = resolve;
     });
-    const loader = jest.fn(() => loaderPromise);
+    const loader = vi.fn(() => loaderPromise);
 
     const first = cacheAside(cache, 'cold-key', 60, loader);
     const second = cacheAside(cache, 'cold-key', 60, loader);

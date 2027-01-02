@@ -157,7 +157,7 @@ describe('ListPlantInstances', () => {
   describe('thermal progress', () => {
     it('reads no progress, plant, bed, location or weather without the option', async () => {
       world.cropIn(world.bed(world.site()), world.plant());
-      const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+      const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
       const result = await useCase.execute({ pagination: PAGE }, world.user);
 
@@ -213,7 +213,7 @@ describe('ListPlantInstances', () => {
         sownAt: PlantInstanceMother.sownOn('2026-05-20')
       });
       world.cropIn(southBed, tomato);
-      const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+      const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
       await useCase.execute(
         { pagination: PAGE, includeThermalProgress: true },
@@ -235,7 +235,7 @@ describe('ListPlantInstances', () => {
     });
 
     it('reads no progress for an empty page', async () => {
-      const findPlants = jest.spyOn(world.plantRepository, 'findByIds');
+      const findPlants = vi.spyOn(world.plantRepository, 'findByIds');
 
       const result = await useCase.execute(
         { pagination: PAGE, includeThermalProgress: true },

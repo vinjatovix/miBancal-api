@@ -60,7 +60,7 @@ describe('MongoAccountNameReader', () => {
   });
 
   it('runs no query for an empty set', async () => {
-    const query = jest.spyOn(FindCursor.prototype, 'toArray');
+    const query = vi.spyOn(FindCursor.prototype, 'toArray');
 
     await expect(reader.usernamesOf([])).resolves.toEqual(new Map());
     await expect(reader.emailsOf([])).resolves.toEqual(new Map());

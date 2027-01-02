@@ -18,7 +18,7 @@ describe('CacheRepository as a generic consumer capability', () => {
 
   it('caches a non-catalog payload with a custom TTL and serves it on repeat', async () => {
     const cache = buildCache();
-    const loader = jest.fn((): Promise<WeatherForecast> =>
+    const loader = vi.fn((): Promise<WeatherForecast> =>
       Promise.resolve({
         location: 'Madrid',
         tempC: 21,

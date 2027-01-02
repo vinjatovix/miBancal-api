@@ -34,6 +34,8 @@ import type {
 } from '../../../Contexts/Agro/Bookmarks/application/useCases/index.js';
 import type { MongoUserBookmarksRepository } from '../../../Contexts/Agro/Bookmarks/infrastructure/persistence/MongoUserBookmarksRepository.js';
 import type { UserBookmarksPersistenceMapper } from '../../../Contexts/Agro/Bookmarks/mappers/interfaces/UserBookmarksPersistenceMapper.js';
+import type { EntryDeletionFollower } from '../../../Contexts/Agro/CultivationLogs/application/interfaces/EntryDeletionFollower.js';
+import type { LogEntryComposer } from '../../../Contexts/Agro/CultivationLogs/application/services/LogEntryComposer.js';
 import type {
   DeleteCultivationLogEntry,
   GetCultivationLogEntryById,
@@ -164,11 +166,25 @@ import type { PlantQueryMapper } from '../../../Contexts/Agro/Plants/infrastruct
 import type { MongoPlantLikesCounterRepository } from '../../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantLikesCounterRepository.js';
 import type { MongoPlantRepository } from '../../../Contexts/Agro/Plants/infrastructure/persistence/mongo/MongoPlantRepository.js';
 import type { PlantPersistenceMapper } from '../../../Contexts/Agro/Plants/mappers/interfaces/PlantPersistenceMapper.js';
+import type { LoggedWorkLedger } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
+import type { LoggedWorkReader } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import type { LoggedWorkSettlement } from '../../../Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
+import type { NextWateringPlanner } from '../../../Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
+import type { PlannedWorkRecorder } from '../../../Contexts/Agro/Reminders/application/services/PlannedWorkRecorder.js';
+import type { RecordedCompletion } from '../../../Contexts/Agro/Reminders/application/services/RecordedCompletion.js';
+import type { ReminderReopener } from '../../../Contexts/Agro/Reminders/application/services/ReminderReopener.js';
+import type { RemindersClosedByEntry } from '../../../Contexts/Agro/Reminders/application/services/RemindersClosedByEntry.js';
+import type { UntouchedFollowUps } from '../../../Contexts/Agro/Reminders/application/services/UntouchedFollowUps.js';
 import type {
+  CompleteReminder,
+  CorrectReminderCompletion,
   CreateReminder,
   DeleteReminder,
   GetReminderById,
+  GetReminderCompletion,
   ListUserReminders,
+  PreviewEntryDeletion,
+  UndoReminderCompletion,
   UpdateReminder
 } from '../../../Contexts/Agro/Reminders/application/useCases/index.js';
 import type { MongoReminderRepository } from '../../../Contexts/Agro/Reminders/infrastructure/persistence/MongoReminderRepository.js';
@@ -226,6 +242,7 @@ import type { EventBus } from '../../../Contexts/shared/application/eventBus/ind
 import type { UnitOfWork } from '../../../Contexts/shared/application/interfaces/index.js';
 import type { Mailer } from '../../../Contexts/shared/application/mailer/index.js';
 import type { OutboxRepository } from '../../../Contexts/shared/application/outbox/index.js';
+import type { ProcessedEventsRepository } from '../../../Contexts/shared/domain/events/index.js';
 import type { DependencyHeartbeatGauge } from '../../../Contexts/shared/infrastructure/telemetry/index.js';
 import type {
   AppLogger,
@@ -289,6 +306,7 @@ import type {
   DeleteCultivationLogEntryController,
   GetCultivationLogEntryByIdController,
   ListCultivationLogEntriesController,
+  PreviewEntryDeletionController,
   RecordCultivationLogEntryController
 } from '../controllers/CultivationLogEntries/index.js';
 import type {
@@ -366,10 +384,14 @@ import type {
   UpdatePlantController
 } from '../controllers/Plants/index.js';
 import type {
+  CompleteReminderController,
+  CorrectReminderCompletionController,
   CreateReminderController,
   DeleteReminderController,
   GetReminderByIdController,
+  GetReminderCompletionController,
   ListRemindersController,
+  UndoReminderCompletionController,
   UpdateReminderController
 } from '../controllers/Reminders/index.js';
 import type {
@@ -419,6 +441,18 @@ export type ContainerCradle = {
   handoverLog: HandoverLog;
   cropStartLog: CropStartLog;
   thinningLog: ThinningLog;
+  logEntryComposer: LogEntryComposer;
+  processedEventsRepository: ProcessedEventsRepository;
+  loggedWorkReader: LoggedWorkReader;
+  loggedWorkLedger: LoggedWorkLedger;
+  nextWateringPlanner: NextWateringPlanner;
+  loggedWorkSettlement: LoggedWorkSettlement;
+  plannedWorkRecorder: PlannedWorkRecorder;
+  reminderReopener: ReminderReopener;
+  recordedCompletion: RecordedCompletion;
+  untouchedFollowUps: UntouchedFollowUps;
+  remindersClosedByEntry: RemindersClosedByEntry;
+  entryDeletionFollower: EntryDeletionFollower;
   unitOfWork: UnitOfWork;
   affectedPlantsReader: AffectedPlantsReader;
   familySummaryReader: FamilySummaryReader & PlantRelationFamilySummaryReader;
@@ -545,6 +579,8 @@ export type ContainerCradle = {
   updateLocation: UpdateLocation;
   updateLocationLayout: UpdateLocationLayout;
   deleteLocation: DeleteLocation;
+  completeReminder: CompleteReminder;
+  correctReminderCompletion: CorrectReminderCompletion;
   createReminder: CreateReminder;
   recordCultivationLogEntry: RecordCultivationLogEntry;
   deleteCultivationLogEntry: DeleteCultivationLogEntry;
@@ -571,6 +607,9 @@ export type ContainerCradle = {
   deleteSeedLot: DeleteSeedLot;
   getSeedLotGerminationRatio: GetSeedLotGerminationRatio;
   getReminderById: GetReminderById;
+  getReminderCompletion: GetReminderCompletion;
+  previewEntryDeletion: PreviewEntryDeletion;
+  undoReminderCompletion: UndoReminderCompletion;
   listUserReminders: ListUserReminders;
   updateReminder: UpdateReminder;
   deleteReminder: DeleteReminder;
@@ -659,6 +698,8 @@ export type ContainerCradle = {
   updateLocationController: UpdateLocationController;
   locationLayoutPatchController: LocationLayoutPatchController;
   deleteLocationController: DeleteLocationController;
+  completeReminderController: CompleteReminderController;
+  correctReminderCompletionController: CorrectReminderCompletionController;
   createReminderController: CreateReminderController;
   createGreenhouseController: CreateGreenhouseController;
   listGreenhousesController: ListGreenhousesController;
@@ -681,6 +722,8 @@ export type ContainerCradle = {
   deleteSeedLotController: DeleteSeedLotController;
   getSeedLotGerminationRatioController: GetSeedLotGerminationRatioController;
   getReminderByIdController: GetReminderByIdController;
+  getReminderCompletionController: GetReminderCompletionController;
+  undoReminderCompletionController: UndoReminderCompletionController;
   listRemindersController: ListRemindersController;
   updateReminderController: UpdateReminderController;
   deleteReminderController: DeleteReminderController;
@@ -688,6 +731,7 @@ export type ContainerCradle = {
   listCultivationLogEntriesController: ListCultivationLogEntriesController;
   getCultivationLogEntryByIdController: GetCultivationLogEntryByIdController;
   deleteCultivationLogEntryController: DeleteCultivationLogEntryController;
+  previewEntryDeletionController: PreviewEntryDeletionController;
   createPlantController: CreatePlantController;
   getAllPlantsController: GetAllPlantsController;
   getPlantByIdController: GetPlantByIdController;

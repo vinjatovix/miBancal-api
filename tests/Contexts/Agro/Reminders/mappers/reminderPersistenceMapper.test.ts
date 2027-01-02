@@ -1,3 +1,4 @@
+import { randomCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { randomReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { reminderPersistenceMapper } from '../../../../../src/Contexts/Agro/Reminders/mappers/reminderPersistenceMapper.js';
@@ -35,6 +36,54 @@ describe('reminderPersistenceMapper', () => {
     ).toEqual(ids);
   });
 
+  it('should store the entries of its work as UUID binaries and read them back', () => {
+    const recordedEntryIds = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const reminder = ReminderMother.completed({ recordedEntryIds });
+
+    const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+    expect(document.recordedEntryIds).toEqual(
+      recordedEntryIds.map((id) => toMongoId(id))
+    );
+    expect(
+      reminderPersistenceMapper.fromMongoDocument(document).toPrimitives()
+    ).toEqual(reminder.toPrimitives());
+  });
+
+  it('should store that a person changed a plan of the system and read it back', () => {
+    const reminder = ReminderMother.systemFollowUp(randomReminderId());
+    reminder.dismiss(undefined, ReminderMother.ACTOR, ReminderMother.SYSTEM_AT);
+
+    const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+    expect(document.changedByPerson).toBe(true);
+    expect(
+      reminderPersistenceMapper.fromMongoDocument(document).toPrimitives()
+    ).toEqual(reminder.toPrimitives());
+  });
+
+  it('should store the entry that closed it with its id as a UUID binary and read it back', () => {
+    const entry = {
+      id: randomCultivationLogEntryId(),
+      recordedAt: new Date('2026-12-06T04:59:58.000Z')
+    };
+    const reminder = ReminderMother.pendingForBed();
+    reminder.completeBySystem(ReminderMother.SYSTEM_AT, entry);
+
+    const document = reminderPersistenceMapper.toMongoDocument(reminder);
+
+    expect(document.resolvedByEntry).toEqual({
+      id: toMongoId(entry.id),
+      recordedAt: entry.recordedAt
+    });
+    expect(
+      reminderPersistenceMapper.fromMongoDocument(document).toPrimitives()
+    ).toEqual(reminder.toPrimitives());
+  });
+
   it('should leave absent optional fields out of a bed reminder document', () => {
     const document = reminderPersistenceMapper.toMongoDocument(
       ReminderMother.pendingForBed()
@@ -50,6 +99,9 @@ describe('reminderPersistenceMapper', () => {
     expect(document).not.toHaveProperty('cause');
     expect(document).not.toHaveProperty('deferral');
     expect(document).not.toHaveProperty('resolutionCode');
+    expect(document).not.toHaveProperty('recordedEntryIds');
+    expect(document).not.toHaveProperty('changedByPerson');
+    expect(document).not.toHaveProperty('resolvedByEntry');
   });
 
   it('should store who made the reminder', () => {

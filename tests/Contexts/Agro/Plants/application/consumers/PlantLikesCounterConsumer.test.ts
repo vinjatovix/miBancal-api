@@ -11,30 +11,30 @@ import { PlantLikeRepositoryMock } from '../../../PlantLikes/__mocks__/PlantLike
 import { PlantLikeMother } from '../../../PlantLikes/domain/PlantLikeMother.js';
 
 describe('PlantLikesCounterConsumer', () => {
-  const claim = jest.fn().mockResolvedValue(undefined);
-  const has = jest.fn().mockResolvedValue(false);
-  const count = jest.fn().mockResolvedValue(0);
+  const claim = vi.fn().mockResolvedValue(undefined);
+  const has = vi.fn().mockResolvedValue(false);
+  const count = vi.fn().mockResolvedValue(0);
 
   const storedCounts = new Map<string, number>();
-  const getLikesCount = jest.fn().mockResolvedValue(0);
-  const getLikesCounts = jest.fn().mockResolvedValue(new Map());
+  const getLikesCount = vi.fn().mockResolvedValue(0);
+  const getLikesCounts = vi.fn().mockResolvedValue(new Map());
 
-  const exists = jest.fn().mockResolvedValue(true);
+  const exists = vi.fn().mockResolvedValue(true);
 
-  const run = jest
+  const run = vi
     .fn()
     .mockImplementation((operation: () => Promise<unknown>) => operation());
 
-  const debug = jest.fn();
-  const info = jest.fn();
-  const warn = jest.fn();
-  const error = jest.fn();
+  const debug = vi.fn();
+  const info = vi.fn();
+  const warn = vi.fn();
+  const error = vi.fn();
 
   let plantLikeRepository: PlantLikeRepositoryMock;
   let consumer: PlantLikesCounterConsumer;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
 
     claim.mockResolvedValue(undefined);
     has.mockResolvedValue(false);
@@ -53,10 +53,10 @@ describe('PlantLikesCounterConsumer', () => {
       claim,
       has,
       count,
-      claimAll: jest.fn(),
-      hasAll: jest.fn(),
-      findClaimed: jest.fn(),
-      claimTtlSeconds: jest.fn()
+      claimAll: vi.fn(),
+      hasAll: vi.fn(),
+      findClaimed: vi.fn(),
+      claimTtlSeconds: vi.fn()
     };
 
     const plantLikesCounterRepository: PlantLikesCounterRepository = {
@@ -64,18 +64,18 @@ describe('PlantLikesCounterConsumer', () => {
         storedCounts.set(plantId, count);
         return Promise.resolve();
       },
-      decrementMany: jest.fn(),
+      decrementMany: vi.fn(),
       getLikesCount,
       getLikesCounts
     };
 
     const plantRepository = {
-      findById: jest.fn(),
-      findByIds: jest.fn(),
-      findActiveById: jest.fn(),
-      save: jest.fn(),
-      updateWithDiff: jest.fn(),
-      findAll: jest.fn(),
+      findById: vi.fn(),
+      findByIds: vi.fn(),
+      findActiveById: vi.fn(),
+      save: vi.fn(),
+      updateWithDiff: vi.fn(),
+      findAll: vi.fn(),
       exists
     } as unknown as PlantRepository;
 

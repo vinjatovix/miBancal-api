@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { RefreshDueClimatologies } from '../../../../../src/Contexts/Weather/Climatology/application/RefreshDueClimatologies.js';
 import {

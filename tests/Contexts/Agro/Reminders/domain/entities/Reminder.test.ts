@@ -1,4 +1,5 @@
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { randomCultivationLogEntryId } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomPlantInstanceId } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import type { ReminderPrimitives } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderPrimitives.js';
@@ -520,6 +521,373 @@ describe('Reminder', () => {
 
       expect(reminder.metadata.updatedAt).toEqual(AT);
       expect(reminder.metadata.updatedBy).toBe(ACTOR);
+    });
+  });
+
+  describe('completing with the work recorded in the log', () => {
+    const entryIds = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const LATER = new Date('2026-12-07T09:30:00.000Z');
+
+    const completedWithWork = (): Reminder => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.completeWithWork(entryIds, ACTOR, AT);
+
+      return reminder;
+    };
+
+    it.each([
+      ['pending', () => ReminderMother.pendingForBed()],
+      ['dismissed', () => ReminderMother.dismissedWithReason('rain')],
+      [
+        'dismissed by the system',
+        () => ReminderMother.dismissedBySystem('anomalyRecovered')
+      ]
+    ])(
+      'should complete a %s reminder and keep its entries',
+      (_label, build) => {
+        const reminder = build();
+
+        reminder.completeWithWork(entryIds, ACTOR, AT);
+
+        const primitives = reminder.toPrimitives();
+        expect(primitives).toMatchObject({
+          status: 'completed',
+          resolvedAt: AT,
+          recordedEntryIds: entryIds,
+          metadata: { updatedBy: ACTOR, updatedAt: AT }
+        });
+        expect(primitives).not.toHaveProperty('dismissedReason');
+        expect(primitives).not.toHaveProperty('resolutionCode');
+      }
+    );
+
+    it('should refuse a reminder already completed and leave it as it was', () => {
+      const reminder = ReminderMother.completed();
+      const before = reminder.toPrimitives();
+
+      expect(() => {
+        reminder.completeWithWork(entryIds, ACTOR, AT);
+      }).toThrow(DomainConflictException);
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+
+    it('should change nothing when it is completed again by its status', () => {
+      const reminder = completedWithWork();
+      const before = reminder.toPrimitives();
+
+      reminder.revise({ status: 'completed' }, 'someone-else', LATER);
+
+      expect(reminder.toPrimitives()).toEqual(before);
+    });
+
+    it('should keep no entries when it is completed by its status only', () => {
+      const reminder = ReminderMother.pendingForBed();
+
+      reminder.complete(ACTOR, AT);
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('recordedEntryIds');
+    });
+
+    it.each(['pending', 'dismissed'] as const)(
+      'should forget its entries when it becomes %s',
+      (status) => {
+        const reminder = completedWithWork();
+
+        reminder.revise({ status }, ACTOR, LATER);
+
+        expect(reminder.status).toBe(status);
+        expect(reminder.toPrimitives()).not.toHaveProperty('recordedEntryIds');
+      }
+    );
+
+    it('should read a pending reminder without the entries left in it', () => {
+      const reminder = ReminderMother.pendingForBed({
+        recordedEntryIds: entryIds
+      });
+
+      expect(reminder.toPrimitives()).not.toHaveProperty('recordedEntryIds');
+    });
+
+    it.each([
+      ['it is completed', ReminderMother.completed(), 'watering'],
+      ['its type is another', ReminderMother.ofType('pruning'), 'watering']
+    ] as const)(
+      'should refuse to record its work when %s',
+      (_label, reminder, type) => {
+        expect(() => {
+          reminder.assertAwaitsWork(type);
+        }).toThrow(DomainConflictException);
+      }
+    );
+
+    it.each([
+      ReminderMother.ofType('pruning'),
+      ReminderMother.dismissed({ type: 'pruning' })
+    ])('should accept the work of its type while $status', (reminder) => {
+      expect(() => {
+        reminder.assertAwaitsWork('pruning');
+      }).not.toThrow();
+    });
+  });
+
+  describe('the record of its work', () => {
+    const recordedEntryIds = [randomCultivationLogEntryId()];
+
+    it('should accept a completion that recorded its work and name its entries', () => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.completeWithWork(recordedEntryIds, ACTOR, AT);
+
+      expect(reminder.recordedEntryIds).toEqual(recordedEntryIds);
+      expect(reminder.hasRecordedWork()).toBe(true);
+      expect(() => {
+        reminder.assertRecordedWork();
+      }).not.toThrow();
+    });
+
+    it.each([
+      ['pending', () => ReminderMother.pendingForBed()],
+      ['dismissed', () => ReminderMother.dismissed()],
+      ['completed by its status', () => ReminderMother.completed()],
+      [
+        'completed by the system with entries left by an earlier completion',
+        () =>
+          ReminderMother.completed({
+            resolutionCode: 'actionLogged',
+            recordedEntryIds
+          })
+      ]
+    ])('should refuse a reminder %s', (_label, build) => {
+      const reminder = build();
+
+      expect(reminder.recordedEntryIds).toBeUndefined();
+      expect(reminder.hasRecordedWork()).toBe(false);
+      expect(() => {
+        reminder.assertRecordedWork();
+      }).toThrow(DomainConflictException);
+    });
+  });
+
+  describe('correcting the work of its completion', () => {
+    const before = [
+      randomCultivationLogEntryId(),
+      randomCultivationLogEntryId()
+    ];
+    const corrected = [randomCultivationLogEntryId()];
+    const LATER = new Date('2026-12-07T09:30:00.000Z');
+
+    const withoutRecordedWork: [string, () => Reminder][] = [
+      ['completed by its status', () => ReminderMother.completed()],
+      ['pending', () => ReminderMother.pendingForBed()],
+      ['dismissed', () => ReminderMother.dismissed()]
+    ];
+
+    const completedWithWork = (): Reminder => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.completeWithWork(before, ACTOR, AT);
+
+      return reminder;
+    };
+
+    it('should stay completed with its new entries, from the new instant', () => {
+      const reminder = completedWithWork();
+
+      reminder.correctWork(corrected, 'someone-else', LATER);
+
+      expect(reminder.toPrimitives()).toMatchObject({
+        status: 'completed',
+        resolvedAt: LATER,
+        recordedEntryIds: corrected,
+        metadata: { updatedBy: 'someone-else', updatedAt: LATER }
+      });
+    });
+
+    it.each(withoutRecordedWork)(
+      'should refuse a reminder %s and leave it as it was',
+      (_label, build) => {
+        const reminder = build();
+        const primitives = reminder.toPrimitives();
+
+        expect(() => {
+          reminder.correctWork(corrected, ACTOR, LATER);
+        }).toThrow(DomainConflictException);
+        expect(reminder.toPrimitives()).toEqual(primitives);
+      }
+    );
+
+    it.each(withoutRecordedWork)(
+      'should hold no work of its type while %s',
+      (_label, build) => {
+        expect(() => {
+          build().assertRecordedWorkOf('watering');
+        }).toThrow(DomainConflictException);
+      }
+    );
+
+    it('should accept only the type of the work that it recorded', () => {
+      const reminder = completedWithWork();
+
+      expect(() => {
+        reminder.assertRecordedWorkOf('watering');
+      }).not.toThrow();
+      expect(() => {
+        reminder.assertRecordedWorkOf('pruning');
+      }).toThrow(DomainConflictException);
+    });
+
+    it('should still refuse to be completed again with other work', () => {
+      const reminder = completedWithWork();
+
+      expect(() => {
+        reminder.completeWithWork(corrected, ACTOR, LATER);
+      }).toThrow(DomainConflictException);
+      expect(reminder.recordedEntryIds).toEqual(before);
+    });
+  });
+
+  describe('a plan of the system that nobody touched', () => {
+    const [crop, otherCrop] = [
+      randomPlantInstanceId(),
+      randomPlantInstanceId()
+    ];
+    const [home, elsewhere] = [randomBedId(), randomBedId()];
+
+    const planned = (): Reminder =>
+      ReminderMother.systemFollowUp(randomReminderId());
+
+    const plannedForCrops = (): Reminder =>
+      ReminderMother.systemFollowUp(randomReminderId(), {
+        bedId: home,
+        plantInstanceIds: [crop, otherCrop]
+      });
+
+    const changeBySystem: [string, (reminder: Reminder) => Reminder[]][] = [
+      [
+        'shrunk',
+        (reminder) => {
+          reminder.releaseCrops([otherCrop], 'instanceRemoved', AT);
+          return [];
+        }
+      ],
+      [
+        'deferred',
+        (reminder) => {
+          reminder.defer(day('2026-12-21'), 'rain', AT);
+          return [];
+        }
+      ],
+      [
+        'divided between two beds',
+        (reminder) => {
+          const outcome = reminder.followCrops(
+            [
+              { id: crop, bedId: home, growing: true },
+              { id: otherCrop, bedId: elsewhere, growing: true }
+            ],
+            SYSTEM_ACTOR,
+            AT
+          );
+          return outcome.kind === 'moved' ? outcome.parts : [];
+        }
+      ]
+    ];
+
+    it('should be untouched when it is new', () => {
+      expect(planned().isUntouchedPlan()).toBe(true);
+    });
+
+    it.each(changeBySystem)(
+      'should stay untouched when the system leaves it %s',
+      (_label, change) => {
+        const reminder = plannedForCrops();
+
+        const all = [reminder, ...change(reminder)];
+
+        expect(all.map((one) => one.isUntouchedPlan())).toEqual(
+          all.map(() => true)
+        );
+        expect(reminder.toPrimitives()).not.toHaveProperty('changedByPerson');
+      }
+    );
+
+    it.each(changeBySystem)(
+      'should stay touched when a person reschedules it and the system leaves it %s',
+      (_label, change) => {
+        const reminder = plannedForCrops();
+        reminder.reschedule(day('2026-12-20'), ACTOR, AT);
+
+        const all = [reminder, ...change(reminder)];
+
+        expect(reminder.metadata.updatedBy).toBe(SYSTEM_ACTOR);
+        expect(all.map((one) => one.isUntouchedPlan())).toEqual(
+          all.map(() => false)
+        );
+      }
+    );
+
+    it.each<[string, (reminder: Reminder) => void]>([
+      [
+        'rescheduled',
+        (reminder) => {
+          reminder.reschedule(day('2026-12-20'), ACTOR, AT);
+        }
+      ],
+      [
+        'completed',
+        (reminder) => {
+          reminder.complete(ACTOR, AT);
+        }
+      ],
+      [
+        'dismissed',
+        (reminder) => {
+          reminder.dismiss(undefined, ACTOR, AT);
+        }
+      ],
+      [
+        'dismissed and reopened',
+        (reminder) => {
+          reminder.dismiss(undefined, ACTOR, AT);
+          reminder.reopen(ACTOR, AT);
+        }
+      ]
+    ])('should be touched once a person left it %s', (_label, change) => {
+      const reminder = planned();
+
+      change(reminder);
+
+      expect(reminder.isUntouchedPlan()).toBe(false);
+      expect(reminder.toPrimitives().changedByPerson).toBe(true);
+    });
+
+    it('should be touched when a person changed it without leaving the mark', () => {
+      const { metadata, ...primitives } = planned().toPrimitives();
+
+      const reminder = Reminder.fromPrimitives({
+        ...primitives,
+        metadata: { ...metadata, updatedBy: ACTOR }
+      });
+
+      expect(reminder.isUntouchedPlan()).toBe(false);
+    });
+
+    it('should not be a plan any more once the system completed it', () => {
+      const reminder = planned();
+
+      reminder.completeBySystem(AT);
+
+      expect(reminder.isUntouchedPlan()).toBe(false);
+    });
+
+    it('should never be the plan of a person, which takes no mark', () => {
+      const reminder = ReminderMother.pendingForBed();
+      reminder.reschedule(day('2026-12-20'), ACTOR, AT);
+      reminder.defer(day('2026-12-21'), 'rain', AT);
+
+      expect(reminder.isUntouchedPlan()).toBe(false);
+      expect(reminder.toPrimitives()).not.toHaveProperty('changedByPerson');
     });
   });
 

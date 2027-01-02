@@ -101,6 +101,10 @@ jobs:
 
   unit-tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
@@ -116,19 +120,21 @@ jobs:
       - name: Start the Docker services
         run: npm run docker:infra
 
-      - name: Run Jest with coverage
-        run: npm run test:unit
+      - name: Run one part of the unit tests with coverage
+        run: npm run test:unit:part -- --shard=${{ matrix.part }}/${{ strategy.job-total }} --maxWorkers=100%
 
-      - name: Keep the coverage for SonarCloud
+      - name: Keep the result of the part
         uses: actions/upload-artifact@v4
         with:
-          name: coverage
-          path: coverage/lcov.info
+          name: unit-tests-${{ matrix.part }}
+          path: .vitest/blob
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
           overwrite: true
 
-  acceptance-tests:
+  unit-coverage:
+    needs: unit-tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -142,17 +148,54 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
+      - name: Get the result of every part
+        uses: actions/download-artifact@v4
+        with:
+          pattern: unit-tests-*
+          path: .vitest/blob
+          merge-multiple: true
+
+      - name: Join the parts
+        run: npm run test:unit:merge
+
+      - name: Keep the coverage for SonarCloud
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  acceptance-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          check-latest: true
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
       - name: Start the Docker services
         run: npm run docker:infra
 
-      - name: Run Cucumber
-        run: npm run test:features
+      - name: Run one part of the acceptance tests
+        run: npm run test:features -- --shard ${{ matrix.part }}/${{ strategy.job-total }}
 
   # A required check that is skipped counts as passed, so this job always runs
   # and fails unless every job it waits for succeeded.
   build:
     if: always()
-    needs: [static-checks, unit-tests, acceptance-tests]
+    needs: [static-checks, unit-coverage, acceptance-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require every check to pass
@@ -166,7 +209,7 @@ jobs:
 
   sonarqube:
     name: SonarQube
-    needs: unit-tests
+    needs: unit-coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

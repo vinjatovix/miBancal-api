@@ -9,19 +9,15 @@ import type { AppLogger } from '../../../../../../src/Contexts/shared/plugins/in
 import { random } from '../../../../shared/fixtures/random.js';
 
 describe('DeletedLocationSweeper', () => {
-  const findLocationsWithActiveContents = jest.fn<
-    Promise<readonly DeletedLocation[]>,
-    [Date]
-  >();
-  const deleteContentsOf = jest.fn<
-    Promise<LocationContentsDeletion>,
-    [DeletedLocation]
-  >();
+  const findLocationsWithActiveContents =
+    vi.fn<(...args: [Date]) => Promise<readonly DeletedLocation[]>>();
+  const deleteContentsOf =
+    vi.fn<(...args: [DeletedLocation]) => Promise<LocationContentsDeletion>>();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   let sweeper: DeletedLocationSweeper;
@@ -37,7 +33,7 @@ describe('DeletedLocationSweeper', () => {
   });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     findLocationsWithActiveContents.mockResolvedValue([]);
     deleteContentsOf.mockResolvedValue({
       deletedGreenhouses: 0,

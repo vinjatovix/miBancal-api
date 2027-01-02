@@ -4,6 +4,7 @@ import {
   randomPlantInstanceId
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import {
+  canChangeReminder,
   openReminder,
   openReminderToChange
 } from '../../../../../../src/Contexts/Agro/Reminders/application/services/openReminder.js';
@@ -176,7 +177,7 @@ describe('openReminder', () => {
 
     it('looks at no crop of a pending one nor of one for the whole bed', async () => {
       const bed = garden.addBed(garden.shared);
-      const inPlaces = jest.spyOn(garden.gardenAccess, 'cropsInOpenPlaces');
+      const inPlaces = vi.spyOn(garden.gardenAccess, 'cropsInOpenPlaces');
       const ofBed = ReminderMother.completed({
         userId: garden.owner.id,
         bedId: bed.id
@@ -203,6 +204,51 @@ describe('openReminder', () => {
       await expect(changeAs(garden.editor, reminder)).rejects.toBeInstanceOf(
         DomainNotFoundException
       );
+    });
+
+    describe('asked without opening it', () => {
+      const canChange = ({ id: userId }: UserSessionInfo, reminder: Reminder) =>
+        canChangeReminder(reminder, userId, garden.gardenAccess);
+
+      it('says no to an editor, but not to the owner, for a finished one with a crop out of their reach', async () => {
+        const bed = garden.addBed(garden.shared);
+        const reminder = cropsReminder(
+          [
+            garden.addCrop(bed).id,
+            garden.addCrop(garden.addBed(garden.unshared)).id
+          ],
+          'completed',
+          bed
+        );
+
+        expect(await canChange(garden.owner, reminder)).toBe(true);
+        expect(await canChange(garden.editor, reminder)).toBe(false);
+      });
+
+      it('says yes to an editor for a finished one whose crops they can open', async () => {
+        const bed = garden.addBed(garden.shared);
+
+        expect(
+          await canChange(
+            garden.editor,
+            cropsReminder([garden.addCrop(bed).id], 'completed', bed)
+          )
+        ).toBe(true);
+      });
+
+      it('says no to whoever cannot open its bed', async () => {
+        const ofBed = reminderOf(garden.addBed(garden.unshared));
+        const crop = garden.addCrop(garden.addBed(garden.shared));
+        const ofCrops = cropsReminder(
+          [crop.id],
+          'completed',
+          garden.addBed(garden.unshared)
+        );
+
+        expect(await canChange(garden.editor, ofBed)).toBe(false);
+        expect(await canChange(garden.editor, ofCrops)).toBe(false);
+        expect(await canChange(garden.stranger, ofBed)).toBe(false);
+      });
     });
   });
 });

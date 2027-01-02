@@ -32,7 +32,7 @@ describe('MongoFamilyRepository', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -59,7 +59,7 @@ describe('MongoFamilyRepository', () => {
 
     it('should reject with the driver error instead of returning null', async () => {
       const error = new Error('driver failure');
-      jest.spyOn(Collection.prototype, 'findOne').mockRejectedValueOnce(error);
+      vi.spyOn(Collection.prototype, 'findOne').mockRejectedValueOnce(error);
 
       await expect(repository.findById(randomFamilyId())).rejects.toBe(error);
     });
@@ -101,7 +101,7 @@ describe('MongoFamilyRepository', () => {
 
     it('should reject with the driver error instead of returning null', async () => {
       const error = new Error('driver failure');
-      jest.spyOn(Collection.prototype, 'findOne').mockRejectedValueOnce(error);
+      vi.spyOn(Collection.prototype, 'findOne').mockRejectedValueOnce(error);
 
       await expect(repository.findBySlug('any-slug')).rejects.toBe(error);
     });

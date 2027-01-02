@@ -233,7 +233,7 @@ describe('UpdatePlant use case', () => {
   it('should reject a whitespace-only family without calling family.exists', async () => {
     const plant = PlantFactory.random();
     repository.addToStorage(plant);
-    const existsSpy = jest.spyOn(familyRepository, 'exists');
+    const existsSpy = vi.spyOn(familyRepository, 'exists');
 
     await expect(
       useCase.execute({ id: plant.id, identity: { family: '   ' } }, 'user-1', [
@@ -248,7 +248,7 @@ describe('UpdatePlant use case', () => {
   it('should not look up the family again when it is the current one', async () => {
     const plant = PlantFactory.random();
     repository.addToStorage(plant);
-    const existsSpy = jest.spyOn(familyRepository, 'exists');
+    const existsSpy = vi.spyOn(familyRepository, 'exists');
 
     await useCase.execute(
       { id: plant.id, identity: { family: ` ${plant.identity.family} ` } },
@@ -317,7 +317,7 @@ describe('UpdatePlant use case', () => {
     it('should check the version before the family-existence rule', async () => {
       const plant = PlantFactory.random();
       repository.addToStorage(plant);
-      const existsSpy = jest.spyOn(familyRepository, 'exists');
+      const existsSpy = vi.spyOn(familyRepository, 'exists');
 
       await expect(
         useCase.execute(
@@ -351,9 +351,9 @@ describe('UpdatePlant use case', () => {
           version: plant.version + 1
         })
       );
-      jest
-        .spyOn(repository, 'findActiveById')
-        .mockResolvedValueOnce(plantDomainMapper.fromPrimitives(primitives));
+      vi.spyOn(repository, 'findActiveById').mockResolvedValueOnce(
+        plantDomainMapper.fromPrimitives(primitives)
+      );
 
       await expect(
         useCase.execute({ id: plant.id }, 'user-1', [plant.version])
@@ -362,7 +362,7 @@ describe('UpdatePlant use case', () => {
 
     it('should answer not found for a no-op when the plant was removed after the read', async () => {
       const plant = PlantFactory.random();
-      jest.spyOn(repository, 'findActiveById').mockResolvedValueOnce(plant);
+      vi.spyOn(repository, 'findActiveById').mockResolvedValueOnce(plant);
 
       await expect(
         useCase.execute(
@@ -387,7 +387,7 @@ describe('UpdatePlant use case', () => {
 
   it('should throw not found without updating nor checking family if plant does not exist', async () => {
     const input = { id: random.uuid(), identity: { family: random.uuid() } };
-    const existsSpy = jest.spyOn(familyRepository, 'exists');
+    const existsSpy = vi.spyOn(familyRepository, 'exists');
 
     await expect(
       useCase.execute(input, 'user-1', [CURRENT_VERSION])
@@ -412,8 +412,7 @@ describe('UpdatePlant use case', () => {
   it('should return the edited plant even if it is deleted right after the write', async () => {
     const plant = PlantFactory.random();
     repository.addToStorage(plant);
-    jest
-      .spyOn(repository, 'findActiveById')
+    vi.spyOn(repository, 'findActiveById')
       .mockResolvedValueOnce(
         plantDomainMapper.fromPrimitives(plantDomainMapper.toPrimitives(plant))
       )
@@ -456,11 +455,9 @@ describe('UpdatePlant use case', () => {
   it('should return no plant when the write fails', async () => {
     const plant = PlantFactory.random();
     repository.addToStorage(plant);
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValueOnce(
-        new DomainNotFoundException(`Plant not found: ${plant.id}`)
-      );
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValueOnce(
+      new DomainNotFoundException(`Plant not found: ${plant.id}`)
+    );
 
     await expect(
       useCase.execute(
@@ -505,9 +502,9 @@ describe('UpdatePlant use case', () => {
     const loaded = plantDomainMapper.fromPrimitives(
       plantDomainMapper.toPrimitives(plant)
     );
-    jest.spyOn(repository, 'findActiveById').mockResolvedValueOnce(loaded);
-    const updateIdentity = jest.spyOn(loaded, 'updateIdentity');
-    const updateTraits = jest.spyOn(loaded, 'updateTraits');
+    vi.spyOn(repository, 'findActiveById').mockResolvedValueOnce(loaded);
+    const updateIdentity = vi.spyOn(loaded, 'updateIdentity');
+    const updateTraits = vi.spyOn(loaded, 'updateTraits');
 
     const updated = await useCase.execute(
       {

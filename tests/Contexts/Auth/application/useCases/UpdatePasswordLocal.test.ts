@@ -14,13 +14,12 @@ import { EncrypterAdapterMock } from '../../__mocks__/EncrypterAdapterMock.js';
 import { UserSessionRepositoryMock } from '../../__mocks__/UserSessionRepositoryMock.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
 import { UserSessionMother } from '../../domain/mothers/UserSessionMother.js';
-import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (await import('../__fixtures__/recordedLogger.js')).loggerPluginMock()
 );
 
 const PAYLOAD = {
@@ -86,7 +85,7 @@ describe('UpdatePasswordLocal', () => {
   });
 
   it('should reject a weak new password before looking up the user', async () => {
-    const searchSpy = jest.spyOn(repository, 'searchById');
+    const searchSpy = vi.spyOn(repository, 'searchById');
 
     await expect(
       updatePassword.run(

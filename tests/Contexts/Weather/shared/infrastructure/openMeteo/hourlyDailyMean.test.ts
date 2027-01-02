@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
 
 import { hourlyDailyMean } from '../../../../../../src/Contexts/Weather/shared/infrastructure/openMeteo/hourlyDailyMean.js';
 

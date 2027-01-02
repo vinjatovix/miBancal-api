@@ -46,7 +46,7 @@ describe('completeAllBySystem', () => {
   });
 
   it('writes nothing for an empty list', async () => {
-    const write = jest.spyOn(repository, 'updateWithDiff');
+    const write = vi.spyOn(repository, 'updateWithDiff');
 
     expect(await completeAllBySystem([], AT, repository)).toBe(0);
     expect(write).not.toHaveBeenCalled();
@@ -54,9 +54,9 @@ describe('completeAllBySystem', () => {
 
   it('asks for a retry when a reminder changed after it was read', async () => {
     const reminders = stored(ReminderMother.pendingForBed());
-    jest
-      .spyOn(repository, 'updateWithDiff')
-      .mockRejectedValue(new DomainStaleVersionException());
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValue(
+      new DomainStaleVersionException()
+    );
 
     await expect(
       completeAllBySystem(reminders, AT, repository)
@@ -66,7 +66,7 @@ describe('completeAllBySystem', () => {
   it('lets any other failure through unchanged', async () => {
     const reminders = stored(ReminderMother.pendingForBed());
     const failure = new DomainNotFoundException('Reminder not found');
-    jest.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
+    vi.spyOn(repository, 'updateWithDiff').mockRejectedValue(failure);
 
     await expect(completeAllBySystem(reminders, AT, repository)).rejects.toBe(
       failure

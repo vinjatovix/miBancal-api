@@ -300,14 +300,14 @@ describe('MongoPlantReadRepository', () => {
     };
 
     afterEach(() => {
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
     });
 
     it('reads the first image resource without fetching knowledge', async () => {
       const first = PlantResourceBuilder.image();
       const plant = withResources([PlantResourceBuilder.video(), first]);
       await saveAll([plant]);
-      const findOne = jest.spyOn(Collection.prototype, 'findOne');
+      const findOne = vi.spyOn(Collection.prototype, 'findOne');
 
       const view = await readRepository.findById(plant.id, {
         fields: ['image']

@@ -52,10 +52,10 @@ const LONG_AGO = new Date(NOW.getTime() - SESSION_LIFETIME_MS - 2 * 60 * 1000);
 const RECENTLY = new Date(NOW.getTime() - 30 * 60 * 1000);
 
 const silentLogger: AppLogger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 };
 
 describe('EraseDueAccounts on MongoDB', () => {

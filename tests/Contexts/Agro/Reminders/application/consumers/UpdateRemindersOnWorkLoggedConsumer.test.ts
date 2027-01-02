@@ -1,4 +1,5 @@
 import { v7 as uuidv7 } from 'uuid';
+import type { Mocked } from 'vitest';
 
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { CultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
@@ -11,6 +12,7 @@ import { randomPlantId } from '../../../../../../src/Contexts/Agro/Plants/domain
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { randomUserId } from '../../../../../../src/Contexts/Auth/domain/UserId.js';
@@ -60,7 +62,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
   let bedRepository: BedRepositoryMock;
   let plantRepository: PlantRepositoryMock;
   let unitOfWork: UnitOfWorkMock;
-  let logger: jest.Mocked<AppLogger>;
+  let logger: Mocked<AppLogger>;
   let consumer: UpdateRemindersOnWorkLoggedConsumer;
 
   beforeEach(() => {
@@ -70,10 +72,10 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
     reminderRepository = new ReminderRepositoryMock();
     unitOfWork = new UnitOfWorkMock();
     logger = {
-      debug: jest.fn(),
-      info: jest.fn(),
-      warn: jest.fn(),
-      error: jest.fn()
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn()
     };
     bedRepository = new BedRepositoryMock();
     plantRepository = new PlantRepositoryMock();
@@ -90,12 +92,15 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         reminderRepository
       }),
       loggedWorkLedger,
-      nextWateringPlanner: new NextWateringPlanner({
-        bedRepository,
-        plantRepository,
-        reminderRepository,
+      loggedWorkSettlement: new LoggedWorkSettlement({
         loggedWorkLedger,
-        clock: () => NOW
+        nextWateringPlanner: new NextWateringPlanner({
+          bedRepository,
+          plantRepository,
+          reminderRepository,
+          loggedWorkLedger,
+          clock: () => NOW
+        })
       }),
       unitOfWork,
       logger,
@@ -175,6 +180,19 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
     );
   };
 
+  const expectClosedBy = (
+    { id, recordedAt }: CultivationLogEntry,
+    reminders: readonly Reminder[]
+  ): void => {
+    expect(
+      reminders.map(
+        (reminder) =>
+          reminderRepository.getStored(reminder.id)?.toPrimitives()
+            .resolvedByEntry
+      )
+    ).toEqual(reminders.map(() => ({ id, recordedAt })));
+  };
+
   it('declares a stable name and handles only recorded entries of the log', () => {
     expect(consumer.name).toBe(CONSUMER_NAME);
     expect([...consumer.eventNames]).toEqual([
@@ -222,6 +240,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
           status: 'completed',
           resolutionCode: 'actionLogged',
           resolvedAt: NOW,
+          resolvedByEntry: { id: entry.id, recordedAt: entry.recordedAt },
           version: before.version + 1,
           metadata: { ...before.metadata, updatedBy: 'system', updatedAt: NOW }
         });
@@ -277,6 +296,15 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
       }
     );
 
+    it('links every overdue watering that it completes to the entry', async () => {
+      const overdue = [forBed(), forBed({ scheduledDate: '2026-12-01' })];
+      const entry = loggedOnBed('watering');
+
+      await consumer.handle(announced(entry));
+
+      expectClosedBy(entry, overdue);
+    });
+
     it('writes inside the claim unit and reports how many it completed', async () => {
       forBed();
       forBed({ scheduledDate: '2026-12-01' });
@@ -284,9 +312,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         'complete',
         reminderRepository.updateWithDiff.bind(reminderRepository)
       );
-      jest
-        .spyOn(reminderRepository, 'updateWithDiff')
-        .mockImplementation(write);
+      vi.spyOn(reminderRepository, 'updateWithDiff').mockImplementation(write);
       const envelope = announced(loggedOnBed('watering'));
 
       await consumer.handle(envelope);
@@ -725,13 +751,16 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
       ];
       const before = overdue.toPrimitives();
 
-      await consumer.handle(announced(loggedOnBed('recovery')));
+      const entry = loggedOnBed('recovery');
+
+      await consumer.handle(announced(entry));
 
       expect(reminderRepository.getStored(overdue.id)?.toPrimitives()).toEqual({
         ...before,
         status: 'dismissed',
         resolutionCode: 'anomalyRecovered',
         resolvedAt: NOW,
+        resolvedByEntry: { id: entry.id, recordedAt: entry.recordedAt },
         version: before.version + 1,
         metadata: { ...before.metadata, updatedBy: 'system', updatedAt: NOW }
       });
@@ -741,6 +770,17 @@ describe('UpdateRemindersOnWorkLoggedConsumer', () => {
         'Domain event applied',
         expect.objectContaining({ dismissedReminders: 2 })
       );
+    });
+
+    it('links the 3 treatments that it dismisses to the entry', async () => {
+      const treatments = ['2026-12-01', TODAY, '2027-01-10'].map(
+        (scheduledDate) => treatment({ scheduledDate })
+      );
+      const entry = loggedOnBed('recovery');
+
+      await consumer.handle(announced(entry));
+
+      expectClosedBy(entry, treatments);
     });
 
     it('looks for no later work and is not remembered as the work of its day', async () => {

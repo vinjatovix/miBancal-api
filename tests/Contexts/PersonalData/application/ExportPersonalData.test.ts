@@ -1,3 +1,4 @@
+import { randomCultivationLogEntryId } from '../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
 import { randomLocationId } from '../../../../src/Contexts/Agro/Locations/domain/LocationId.js';
 import { CropEndReason } from '../../../../src/Contexts/Agro/PlantInstances/domain/entities/types/index.js';
 import { randomPlantId } from '../../../../src/Contexts/Agro/Plants/domain/PlantId.js';
@@ -416,6 +417,50 @@ describe('ExportPersonalData', () => {
         status: 'dismissed',
         dismissedReason: 'Too much rain'
       });
+    });
+
+    it('exports a completed reminder without the link to its log entries', async () => {
+      const { id: userId } = account();
+      reminderRepository.addToStorage(
+        ReminderMother.completed({
+          userId,
+          recordedEntryIds: [randomCultivationLogEntryId()]
+        })
+      );
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders).toHaveLength(1);
+      expect(reminders[0]).not.toHaveProperty('recordedEntryIds');
+    });
+
+    it('exports a plan of the system without telling that a person changed it', async () => {
+      const { id: userId } = account();
+      const reminder = ReminderMother.systemFollowUp(randomReminderId(), {
+        userId
+      });
+      reminder.complete(ReminderMother.ACTOR, ReminderMother.RESOLVED_AT);
+      reminderRepository.addToStorage(reminder);
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders).toHaveLength(1);
+      expect(reminders[0]).not.toHaveProperty('changedByPerson');
+    });
+
+    it('exports a completed reminder without the entry that closed it', async () => {
+      const { id: userId } = account();
+      const reminder = ReminderMother.pendingForBed({ userId });
+      reminder.completeBySystem(ReminderMother.SYSTEM_AT, {
+        id: randomCultivationLogEntryId(),
+        recordedAt: ReminderMother.RESOLVED_AT
+      });
+      reminderRepository.addToStorage(reminder);
+
+      const { reminders } = await exportFor(userId);
+
+      expect(reminders).toHaveLength(1);
+      expect(reminders[0]).not.toHaveProperty('resolvedByEntry');
     });
 
     it.each(CultivationLogEntryMother.KINDS)(
@@ -1131,9 +1176,10 @@ describe('ExportPersonalData', () => {
           '0193d1a0-0000-7000-8000-000000000002'
         )
       ];
-      jest
-        .spyOn(cultivationLogEntryRepository, 'findAllOwnedBy')
-        .mockResolvedValue([...inOrder].reverse());
+      vi.spyOn(
+        cultivationLogEntryRepository,
+        'findAllOwnedBy'
+      ).mockResolvedValue([...inOrder].reverse());
 
       const { cultivationLogEntries } = await exportFor(userId);
 

@@ -22,22 +22,22 @@ describe('UnlikePlant', () => {
   const activePlant = { id: createPlantId(plantIdStr) } as unknown as Plant;
 
   const buildMocks = () => {
-    const findActiveById = jest.fn();
+    const findActiveById = vi.fn();
     const plantRepository = { findActiveById } as unknown as PlantRepository;
 
-    const add = jest.fn();
-    const remove = jest.fn();
-    const find = jest.fn();
+    const add = vi.fn();
+    const remove = vi.fn();
+    const find = vi.fn();
     const plantLikeRepository = {
       add,
       remove,
       find
     } as unknown as PlantLikeRepository;
 
-    const publish = jest
-      .fn<Promise<void>, [DomainEvent[]]>()
+    const publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
       .mockResolvedValue();
-    const eventBus = { publish, subscribe: jest.fn() } as unknown as EventBus;
+    const eventBus = { publish, subscribe: vi.fn() } as unknown as EventBus;
 
     const unitOfWork = new UnitOfWorkMock();
 

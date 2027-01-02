@@ -5,8 +5,8 @@ const MESSAGE =
   'so it runs in the `db` group.';
 
 /**
- * Setup file of the `no-db` Jest project: a real Mongo connection fails at
- * once. Tests that `jest.mock('mongodb')` keep their own fake client.
+ * Setup file of the `no-db` project: a real Mongo connection fails at
+ * once. Tests that `vi.mock('mongodb')` keep their own fake client.
  */
 MongoClient.prototype.connect = function connect(): Promise<never> {
   // Written right away: callers such as `MongoClientFactory` retry before

@@ -101,7 +101,7 @@ describe('DeleteLocationTransaction (integration)', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -144,9 +144,9 @@ describe('DeleteLocationTransaction (integration)', () => {
     await locationRepository.create(location);
     await share(location);
 
-    jest
-      .spyOn(eventBus, 'publish')
-      .mockRejectedValue(new ForcedFailure('Event bus publish failed'));
+    vi.spyOn(eventBus, 'publish').mockRejectedValue(
+      new ForcedFailure('Event bus publish failed')
+    );
 
     await expect(
       deleteLocation().execute(location.id, location.userId, 'grower', [

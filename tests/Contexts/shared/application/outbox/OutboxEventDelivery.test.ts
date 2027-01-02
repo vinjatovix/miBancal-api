@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   EventRefusedError,
   LiveReaderHealth,
@@ -13,13 +15,15 @@ import { outboxRecord } from './__fixtures__/outboxRecord.js';
 const SENT_AT = 5_000;
 
 describe('OutboxEventDelivery', () => {
-  let forward: jest.Mock<Promise<void>, [OutboxRecord]>;
+  let forward: Mock<(...args: [OutboxRecord]) => Promise<void>>;
   let dispatches: DispatchRepositoryFake;
   let logger: ReturnType<typeof fakeLogger>;
   let delivery: OutboxEventDelivery;
 
   beforeEach(() => {
-    forward = jest.fn<Promise<void>, [OutboxRecord]>().mockResolvedValue();
+    forward = vi
+      .fn<(...args: [OutboxRecord]) => Promise<void>>()
+      .mockResolvedValue();
     dispatches = new DispatchRepositoryFake();
     logger = fakeLogger();
     delivery = new OutboxEventDelivery({
@@ -165,9 +169,9 @@ describe('OutboxEventDelivery', () => {
       logger
     });
     const recordCheck = deferred();
-    jest
-      .spyOn(dispatches, 'isDispatched')
-      .mockReturnValueOnce(recordCheck.promise.then(() => false));
+    vi.spyOn(dispatches, 'isDispatched').mockReturnValueOnce(
+      recordCheck.promise.then(() => false)
+    );
     const record = outboxRecord('event-1');
     health.streamOpened();
     health.waitingForEvents();

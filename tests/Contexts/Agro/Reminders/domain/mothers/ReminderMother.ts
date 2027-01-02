@@ -4,6 +4,7 @@ import {
   type BedId
 } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import {
+  createPlantInstanceId,
   randomPlantInstanceId,
   type PlantInstanceId
 } from '../../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
@@ -42,6 +43,7 @@ export type SystemReminderOverrides = {
   id?: string;
   userId?: string;
   bedId?: string;
+  plantInstanceIds?: readonly string[];
   type?: ReminderType;
   scheduledDate?: string;
 };
@@ -225,13 +227,22 @@ export class ReminderMother {
     overrides: SystemReminderOverrides,
     anomalySlug?: ReminderAnomalySlug
   ): Reminder {
+    const bedId = createBedId(overrides.bedId ?? randomBedId());
+
     return Reminder.planBySystem(
       {
         id: createReminderId(overrides.id ?? randomReminderId()),
         userId: createUserId(overrides.userId ?? randomUserId()),
-        target: ReminderTarget.bed(
-          createBedId(overrides.bedId ?? randomBedId())
-        ),
+        target:
+          overrides.plantInstanceIds === undefined
+            ? ReminderTarget.bed(bedId)
+            : ReminderTarget.fromPrimitives({
+                scope: 'crops',
+                bedId,
+                plantInstanceIds: overrides.plantInstanceIds.map(
+                  createPlantInstanceId
+                )
+              }),
         type: overrides.type ?? 'watering',
         scheduledDate: dayOf(
           overrides.scheduledDate ?? ReminderMother.DEFAULT_DAY

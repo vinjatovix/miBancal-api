@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { createHttpServerMetricsMiddleware } from '../../../../src/apps/agroApi/middlewares/httpServerMetrics.js';
 import {
   buildInMemoryMeter,
@@ -28,15 +30,15 @@ describe('createHttpServerMetricsMiddleware', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   const handle = (
     requestShape: RequestShape,
     response: FakeResponse = buildFakeResponse()
-  ): { response: FakeResponse; next: jest.Mock } => {
+  ): { response: FakeResponse; next: Mock } => {
     const middleware = createHttpServerMetricsMiddleware(metrics.meter);
-    const next = jest.fn();
+    const next = vi.fn();
     middleware(
       buildFakeRequest(requestShape),
       asExpressResponse(response),
@@ -108,8 +110,7 @@ describe('createHttpServerMetricsMiddleware', () => {
   });
 
   it('should record the time from the request arriving to it finishing, in seconds', async () => {
-    jest
-      .spyOn(process.hrtime, 'bigint')
+    vi.spyOn(process.hrtime, 'bigint')
       .mockReturnValueOnce(1_000_000_000n)
       .mockReturnValueOnce(1_250_000_000n);
     const { response } = handle({ routePath: '/beds' });

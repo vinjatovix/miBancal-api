@@ -14,13 +14,12 @@ import {
 } from '../../__mocks__/index.js';
 import { CURRENT_TERMS_VERSION } from '../../domain/mothers/TermsAcceptanceMother.js';
 import { UserMother } from '../../domain/mothers/UserMother.js';
-import type * as RecordedLogger from '../__fixtures__/recordedLogger.js';
 import { loggedMeta, recordedLogger } from '../__fixtures__/recordedLogger.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>('../__fixtures__/recordedLogger.js')
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (await import('../__fixtures__/recordedLogger.js')).loggerPluginMock()
 );
 
 const CASES = [
@@ -64,7 +63,7 @@ describe('ProviderUserResolver', () => {
       it('should return the account matched by provider id, without writing or emailing', async () => {
         const stored = UserMother.activeLinkedTo(provider, providerUserId);
         repository.setSearchByProviderResult(stored);
-        const searchSpy = jest.spyOn(repository, 'search');
+        const searchSpy = vi.spyOn(repository, 'search');
 
         const result = await resolver.resolve(request);
 
@@ -81,7 +80,7 @@ describe('ProviderUserResolver', () => {
       it('should match the account by provider id even when the provider email changed', async () => {
         const stored = UserMother.activeLinkedTo(provider, providerUserId);
         repository.setSearchByProviderResult(stored);
-        const searchSpy = jest.spyOn(repository, 'search');
+        const searchSpy = vi.spyOn(repository, 'search');
 
         const result = await resolver.resolve({
           ...request,

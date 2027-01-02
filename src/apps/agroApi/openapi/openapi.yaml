@@ -4796,6 +4796,15 @@ paths:
         `resolutionCode` in the body → 400. A change of `type` to a different
         value on a reminder that is system-made or carries an `anomalySlug` →
         409.
+
+        `status: completed` only closes the reminder: it records nothing in the
+        cultivation log and plans no next watering. It serves for work that is
+        already in the log and for the types that record none. `POST
+        /reminders/{id}/completion` completes the reminder and records its work.
+
+        Reopening changes only the reminder: the entries that its completion
+        recorded and its next watering stay. `DELETE
+        /reminders/{id}/completion` reopens it and deletes them too.
       security:
         - bearerAuth: []
       parameters:
@@ -4867,6 +4876,263 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '404':
           $ref: '#/components/responses/NotFoundError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/reminders/{id}/completion:
+    get:
+      tags:
+        - Reminders
+      summary: Read what the completion of a reminder recorded
+      description: >
+        Tells if the user can undo the completion, and which entries of the
+        cultivation log that deletes, with their details and notes. Open to who
+        can read the reminder. Entries that were already deleted are left out.
+        The answer has no `ETag`: the version that an undo needs is that of the
+        reminder.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+      responses:
+        '200':
+          description: What the completion recorded, and if it can be undone
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderCompletion'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      tags:
+        - Reminders
+      summary: Undo the completion of a reminder and its work
+      description: >
+        Reopens the reminder, deletes every entry that its completion recorded
+        and deletes its next waterings that are pending and that no person ever
+        changed. All is done or nothing is, and the entries cannot be recovered.
+        A next watering that a person changed, completed or dismissed stays. An
+        entry that was already deleted is no error.
+
+        The day, the type and the notes of the reminder stay. A reminder for
+        crops goes to the bed where they are now, and it is divided when they
+        are in several, as when `PATCH /reminders/{id}` reopens it: the answer
+        is the one with this id. A reminder that was dismissed before it was
+        completed is left pending.
+
+        The owner of the garden undoes any completion. An editor undoes it only
+        when they can change the reminder with `PATCH /reminders/{id}` and
+        delete each of its entries with `DELETE /cultivation-log-entries/{id}`;
+        if not → 403, which does not say why.
+
+        Check order: authentication, presence of If-Match, request validation,
+        404, 403, 412, then 409 when the completion recorded no work: the
+        reminder is pending or dismissed, or it was completed by its `status` or
+        by an entry written by hand. A change at the same moment also answers
+        412, or 409 with `errors.conflictType: concurrentModification`. In every
+        refusal nothing changes. No query, no body.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '200':
+          description: The reminder, pending again
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags:
+        - Reminders
+      summary: Complete a reminder and record its work
+      description: >
+        Completes the reminder, records its work in the cultivation log and, for
+        a `watering`, plans the next one. All is stored or nothing is. Open to
+        who can change the reminder with `PATCH /reminders/{id}`. A pending
+        reminder or a dismissed one can be completed.
+
+        The entry is for the target of the reminder: the whole bed, or the crops
+        of its set, in the bed where they were on `date`. A `harvest` records
+        one entry for each species in `harvests`, and the reminder is completed
+        also for the species left out. The entry belongs to the owner of the
+        garden and names in `recordedBy` who completed the reminder. The notes
+        of the reminder are not copied. No other reminder is completed,
+        dismissed or moved.
+
+        The next watering is counted from the latest of `date` and the later
+        waterings in the log that cover the same bed or crops. None is planned
+        while another watering of them, due after `date`, is pending, or when
+        their plants have no watering interval.
+
+        Check order: authentication, presence of If-Match, request validation,
+        404, 403, 412, then 409 when the reminder is already completed or its
+        type is not the `type` sent. Then the work is checked. The bed was
+        deleted, or a crop is missing or stood that day in a location that the
+        user cannot open → 404. The rest → 400, and `errors` names the field:
+        `date` for a day that has not started, or when the crops of one entry
+        were in several beds or any was in none; `harvests.<index>.plantId` for
+        a species that is repeated, not in the set or not active;
+        `harvests.<index>.yieldGrams`; `details` and its fields, as in `POST
+        /cultivation-log-entries`; `details.anomalySlug` also when it is not the
+        anomaly of the reminder. In every refusal nothing changes.
+
+        A `type` that records no work (`transplant`, `rotation`, `sowing`,
+        `thinning`, `prickingOut`) → 400 on `type`. Such a reminder is completed
+        with `PATCH /reminders/{id}`. A repeated request is refused and records
+        nothing again. The answer has no `ETag`: the version of the reminder is
+        in `reminder.version`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteReminderRequest'
+      responses:
+        '200':
+          description: Completed reminder, its log entries and what follows it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompletedReminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '412':
+          $ref: '#/components/responses/PreconditionFailedError'
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '428':
+          $ref: '#/components/responses/PreconditionRequiredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags:
+        - Reminders
+      summary: Correct the work of a completed reminder
+      description: >
+        Replaces the work that the completion recorded, to add an amount or a
+        note or to change its day. The body is the whole work, as in `POST`:
+        what is not sent is lost. The previous entries are deleted and the new
+        ones are recorded, with new ids and with who corrects in `recordedBy`.
+        The reminder is completed at every moment. All is stored or nothing is.
+
+        While `date` is the same, or when the previous entries were already
+        deleted, the other reminders do not change. With another `date`, the
+        next waterings that are pending and that no person ever changed are
+        deleted, and the next one is planned again as in `POST`, only for the
+        beds or crops of the deleted ones. When the next watering was divided
+        and a person changed, completed or dismissed one part, the crops of that
+        part get no other. When there is nothing to delete, none is planned.
+        `nextReminders` holds only what this request planned, so it
+        is empty when the next watering stays as it was. No other reminder is
+        completed, dismissed or moved.
+
+        The owner of the garden corrects any completion. An editor corrects it
+        only when they can change the reminder with `PATCH /reminders/{id}` and
+        delete each of its entries with `DELETE /cultivation-log-entries/{id}`;
+        if not → 403, which does not say why.
+
+        Check order: authentication, presence of If-Match, request validation,
+        404, 403, 412, then 409 when the completion recorded no work (the
+        reminder is pending or dismissed, or it was completed by its `status` or
+        by an entry written by hand) or when its type is not the `type` sent.
+        Then the work is checked as in `POST`, with the same 404 and 400. A
+        change at the same moment also answers 412, or 409 with
+        `errors.conflictType: concurrentModification`. In every refusal nothing
+        changes. The answer has no `ETag`: the version of the reminder is in
+        `reminder.version`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ReminderId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteReminderRequest'
+      responses:
+        '200':
+          description: The reminder, its new log entries and what was planned again
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompletedReminder'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
         '412':
           $ref: '#/components/responses/PreconditionFailedError'
         '413':
@@ -5102,23 +5368,44 @@ paths:
         - CultivationLogEntries
       summary: Delete an entry of the cultivation log
       description: >
-        Removes the entry for good. Only the deletion of a sowing changes
-        anything else: its active crops lose the confirmation (`sownHere`) and
-        get a new `version`, so their `ETag` changes too. Those already removed
-        stay as they are. The crops of a `seedlingPlanting` do not change, and a
+        Removes the entry for good. The deletion of a sowing also changes its
+        active crops: they lose the confirmation (`sownHere`) and get a new
+        `version`, so their `ETag` changes too. Those already removed stay as
+        they are. The crops of a `seedlingPlanting` do not change, and a
         later request that saves their `boughtSeedling` writes the entry again.
         The owner of the garden deletes any entry. An editor deletes only those
         they recorded; any other one that they can see, or one of which they see
         only that the crop left, → 403. An entry of type `handover` is deleted
         only by the owner of the log that holds it; any editor who sees it, its
         author included, gets 403. Nobody can edit an entry, so no `If-Match` is
-        needed. The deletion of a sowing can answer 409 when another request
-        changes its crops or the sowings of the bed at the same time; nothing is
-        deleted, and the request can be repeated. No query, no body.
+        needed.
+
+        The reminders that the entry closed stay closed, unless
+        `reopenReminders` is `true`. Then those that `GET
+        /cultivation-log-entries/{id}/deletion-preview` lists go back to
+        pending, as when `PATCH /reminders/{id}` reopens them, and their next
+        waterings that are pending and that no person ever changed are deleted.
+        The entry is deleted and all of them are reopened, or nothing changes.
+        The other entries of the same completion stay. To undo a whole
+        completion, use `DELETE /reminders/{id}/completion`.
+
+        The deletion of a sowing, and any deletion with `reopenReminders=true`,
+        can answer 409 when another request changes the same data at the same
+        time; nothing is deleted, and the request can be repeated. A repeated
+        deletion answers 404: the entry is already deleted. No body.
       security:
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/CultivationLogEntryId'
+        - in: query
+          name: reopenReminders
+          required: false
+          description: >
+            With `true`, the reminders that the entry closed go back to pending.
+            Absent is the same as `false`. Any other value → 400.
+          schema:
+            type: boolean
+            default: false
       responses:
         '204':
           description: No content
@@ -5132,9 +5419,10 @@ paths:
           $ref: '#/components/responses/NotFoundError'
         '409':
           description: >-
-            Only for a sowing: another request changed its crops or the sowings
-            of the bed at the same time. Nothing was deleted and the request can
-            be repeated.
+            Another request changed the same data at the same time: the crops of
+            a sowing or the sowings of its bed, or, with `reopenReminders=true`,
+            a reminder that the entry closed. Nothing was deleted and the
+            request can be repeated.
           content:
             application/json:
               schema:
@@ -5154,6 +5442,48 @@ paths:
                         type: string
                         enum:
                           - concurrentModification
+        '413':
+          $ref: '#/components/responses/PayloadTooLargeError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaTypeError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/v1/cultivation-log-entries/{id}/deletion-preview:
+    get:
+      tags:
+        - CultivationLogEntries
+      summary: Ask which reminders the deletion of an entry can reopen
+      description: >
+        Lists the reminders that the entry closed, that are still closed by it
+        and that the user can change: the ones that `DELETE
+        /cultivation-log-entries/{id}?reopenReminders=true` sends back to
+        pending. An entry closes the reminders that it completes, and a
+        `recovery` those that it dismisses. The list is empty when the entry
+        closed none, when they were reopened or closed in another way since, and
+        when the entry closed them before the API kept this link. It is open to
+        who can delete the entry, with the same 403 and 404 as its deletion.
+        Nothing changes. The answer has no `ETag`. No query, no body.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CultivationLogEntryId'
+      responses:
+        '200':
+          description: The reminders that can go back to pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntryDeletionPreview'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
         '413':
           $ref: '#/components/responses/PayloadTooLargeError'
         '415':
@@ -13833,6 +14163,283 @@ components:
           maxLength: 1000
           nullable: true
           description: A string replaces the notes; `null` removes them.
+    CompleteReminderRequest:
+      description: >
+        Work done for a reminder. `type` must be that of the reminder and
+        decides the rest of the body.
+      oneOf:
+        - $ref: '#/components/schemas/CompleteWateringReminderRequest'
+        - $ref: '#/components/schemas/CompleteFertilizationReminderRequest'
+        - $ref: '#/components/schemas/CompletePruningReminderRequest'
+        - $ref: '#/components/schemas/CompleteTreatmentReminderRequest'
+        - $ref: '#/components/schemas/CompleteHarvestReminderRequest'
+        - $ref: '#/components/schemas/CompleteWeedingReminderRequest'
+        - $ref: '#/components/schemas/CompleteMulchingReminderRequest'
+        - $ref: '#/components/schemas/CompleteStakingReminderRequest'
+        - $ref: '#/components/schemas/CompleteSoilPreparationReminderRequest'
+      discriminator:
+        propertyName: type
+        mapping:
+          watering: '#/components/schemas/CompleteWateringReminderRequest'
+          fertilization: '#/components/schemas/CompleteFertilizationReminderRequest'
+          pruning: '#/components/schemas/CompletePruningReminderRequest'
+          treatment: '#/components/schemas/CompleteTreatmentReminderRequest'
+          harvest: '#/components/schemas/CompleteHarvestReminderRequest'
+          weeding: '#/components/schemas/CompleteWeedingReminderRequest'
+          mulching: '#/components/schemas/CompleteMulchingReminderRequest'
+          staking: '#/components/schemas/CompleteStakingReminderRequest'
+          soilPreparation: '#/components/schemas/CompleteSoilPreparationReminderRequest'
+    CompleteWateringReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - watering
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogWateringDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteFertilizationReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+        - details
+      properties:
+        type:
+          type: string
+          enum:
+            - fertilization
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogFertilizationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompletePruningReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - pruning
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogPruningDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteTreatmentReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+        - details
+      properties:
+        type:
+          type: string
+          enum:
+            - treatment
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          allOf:
+            - $ref: '#/components/schemas/CultivationLogTreatmentDetails'
+          description: >
+            Without `anomalySlug`, the entry names the anomaly of the reminder,
+            if it has one. A different one → 400.
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteHarvestReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+        - harvests
+      properties:
+        type:
+          type: string
+          enum:
+            - harvest
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        harvests:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >
+            Species harvested, each one once. Each gives one entry, in this
+            order.
+          items:
+            $ref: '#/components/schemas/ReminderSpeciesHarvest'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteWeedingReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - weeding
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteMulchingReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - mulching
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogMulchingDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteStakingReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - staking
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    CompleteSoilPreparationReminderRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - date
+      properties:
+        type:
+          type: string
+          enum:
+            - soilPreparation
+        date:
+          $ref: '#/components/schemas/ReminderWorkDay'
+        details:
+          $ref: '#/components/schemas/CultivationLogSoilPreparationDetails'
+        notes:
+          $ref: '#/components/schemas/CultivationLogNotes'
+    ReminderWorkDay:
+      type: string
+      format: date
+      description: Day the work was done, as the gardener gives it.
+    ReminderSpeciesHarvest:
+      type: object
+      additionalProperties: false
+      required:
+        - plantId
+      properties:
+        plantId:
+          type: string
+          format: uuid
+          description: >
+            Species harvested. In a reminder for crops, one of those in its set.
+        yieldGrams:
+          type: number
+          exclusiveMinimum: true
+          minimum: 0
+          description: >
+            Grams harvested from all the plants of the species that the entry
+            covers; never from each plant.
+    CompletedReminder:
+      type: object
+      additionalProperties: false
+      required:
+        - reminder
+        - entries
+        - nextReminders
+      properties:
+        reminder:
+          $ref: '#/components/schemas/Reminder'
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 50
+          description: >
+            What was recorded in the cultivation log: one entry, or one for each
+            species of a harvest.
+          items:
+            $ref: '#/components/schemas/CultivationLogEntry'
+        nextReminders:
+          type: array
+          description: >
+            The next watering that the request planned, or none. Several only
+            when the crops of the reminder are now in several beds, one for each
+            bed.
+          items:
+            $ref: '#/components/schemas/Reminder'
+    ReminderCompletion:
+      type: object
+      additionalProperties: false
+      required:
+        - undo
+        - entries
+      properties:
+        undo:
+          type: string
+          enum:
+            - undoable
+            - forbidden
+            - notRecorded
+          description: >
+            `undoable`: the completion recorded its work and the user can undo
+            it. `forbidden`: it recorded its work, but the user cannot undo it.
+            `notRecorded`: the reminder is pending or dismissed, or it was
+            completed without recording its work.
+        entries:
+          type: array
+          maxItems: 50
+          description: >
+            The entries that an undo deletes. Empty unless `undo` is `undoable`,
+            and also when all of them were already deleted.
+          items:
+            $ref: '#/components/schemas/CultivationLogEntry'
+    EntryDeletionPreview:
+      type: object
+      additionalProperties: false
+      required:
+        - reopenableReminders
+      properties:
+        reopenableReminders:
+          type: array
+          description: >
+            By `scheduledDate` and then by `id`. Empty when there is nothing to
+            choose.
+          items:
+            $ref: '#/components/schemas/Reminder'
     ReminderListFilter:
       type: object
       additionalProperties: false

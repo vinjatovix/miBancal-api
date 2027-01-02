@@ -1,4 +1,5 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it } from 'vitest';
+
 import { toBedGeographicSnapshot } from '../../../../../../src/Contexts/Agro/Beds/application/useCases/toBedGeographicSnapshot.js';
 import { LocationFactory } from '../../../Locations/domain/mothers/LocationFactory.js';
 

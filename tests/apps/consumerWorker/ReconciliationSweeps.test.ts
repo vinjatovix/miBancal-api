@@ -4,18 +4,18 @@ import type { OrphanedCropSweeper } from '../../../src/Contexts/Agro/PlantInstan
 import type { AppLogger } from '../../../src/Contexts/shared/plugins/index.js';
 
 describe('ReconciliationSweeps', () => {
-  const sweepCrops = jest.fn();
-  const sweepLocations = jest.fn();
+  const sweepCrops = vi.fn();
+  const sweepLocations = vi.fn();
   const logger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
   let sweeps: ReconciliationSweeps;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     sweepCrops.mockResolvedValue({ beds: 1, crops: 4 });
     sweepLocations.mockResolvedValue({
       locations: 2,

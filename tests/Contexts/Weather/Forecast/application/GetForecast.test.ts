@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from '@jest/globals';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { CacheRepository } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import { GetForecast } from '../../../../../src/Contexts/Weather/Forecast/application/useCases/GetForecast.js';
@@ -16,7 +16,7 @@ import { AgronomicMeasurementsMother } from '../../shared/domain/AgronomicMeasur
 
 const registerRequestedCell = (): RegisterRequestedCell =>
   ({
-    execute: jest.fn((): Promise<void> => Promise.resolve())
+    execute: vi.fn((): Promise<void> => Promise.resolve())
   }) as unknown as RegisterRequestedCell;
 
 const buildCache = (): CacheRepository => {
@@ -53,7 +53,7 @@ const recentProviderDays = (): ProviderForecast['recentDays'] =>
   }));
 
 const buildProvider = () => {
-  const fetchForecast = jest.fn((): Promise<ProviderForecast> =>
+  const fetchForecast = vi.fn((): Promise<ProviderForecast> =>
     Promise.resolve({
       coordinates: { latitude: 40.4, longitude: -3.7 },
       recentDays: recentProviderDays(),

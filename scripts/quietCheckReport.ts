@@ -5,9 +5,8 @@ const MAX_HIGHLIGHTS = 10;
 const FIRST_FAILURE_LINES = 40;
 const LAST_FAILURE_LINES = 10;
 
-const HIGHLIGHT =
-  /^(?:Tests|Test Suites|Test Files):?\s|^\d+ scenarios?\b|^stderr \|/;
-const NOISE = /^(?:>|PASS\b|✓|✔)|^[^|]+\|[^|]+\|[^|]+\|/;
+const HIGHLIGHT = /^(?:Tests|Test Files)\s|^\d+ scenarios?\b|^stderr \|/;
+const NOISE = /^[>✓✔]|^[^|]+\|[^|]+\|[^|]+\|/;
 
 function readableLines(output: string): string[] {
   return stripVTControlCharacters(output)

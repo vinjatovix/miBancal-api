@@ -120,7 +120,7 @@ describe('UpdateBed changing the shape or the size', () => {
 
     it('does not look at the crops when the outline does not change', async () => {
       const bed = ownedBed(60);
-      const lookup = jest.spyOn(plantInstanceRepository, 'findActiveByBedId');
+      const lookup = vi.spyOn(plantInstanceRepository, 'findActiveByBedId');
 
       await update(bed, { name: 'Renamed', depth: 35 });
 
@@ -129,7 +129,7 @@ describe('UpdateBed changing the shape or the size', () => {
 
     it('does not look at the crops when the shape and size sent are the current ones', async () => {
       const bed = ownedBed(60);
-      const lookup = jest.spyOn(plantInstanceRepository, 'findActiveByBedId');
+      const lookup = vi.spyOn(plantInstanceRepository, 'findActiveByBedId');
 
       await update(bed, { shape: { kind: 'rectangle' }, width: 60 });
 
@@ -313,7 +313,7 @@ describe('UpdateBed changing the shape or the size', () => {
 
     it('does not read the neighbours when the bed is not placed', async () => {
       const bed = ownedBed(60);
-      const lookup = jest.spyOn(repository, 'findByUserId');
+      const lookup = vi.spyOn(repository, 'findByUserId');
 
       await update(bed, { shape: { kind: 'circle' } });
 

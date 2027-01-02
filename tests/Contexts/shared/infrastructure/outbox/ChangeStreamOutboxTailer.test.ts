@@ -93,26 +93,28 @@ class FakeOutboxCollection {
 }
 
 const buildProgressRepository = (progress: LoadedOutboxProgress) => ({
-  load: jest
-    .fn<Promise<LoadedOutboxProgress>, []>()
+  load: vi
+    .fn<() => Promise<LoadedOutboxProgress>>()
     .mockResolvedValue(progress),
-  save: jest.fn<Promise<void>, [OutboxProgress]>().mockResolvedValue(undefined),
-  discard: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+  save: vi
+    .fn<(...args: [OutboxProgress]) => Promise<void>>()
+    .mockResolvedValue(undefined),
+  discard: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
 });
 
 const buildStatefulProgressRepository = (initial: OutboxProgress = {}) => {
   let state: OutboxProgress = { ...initial };
   return {
-    load: jest
-      .fn<Promise<OutboxProgress>, []>()
+    load: vi
+      .fn<() => Promise<OutboxProgress>>()
       .mockImplementation(() => Promise.resolve({ ...state })),
-    save: jest
-      .fn<Promise<void>, [OutboxProgress]>()
+    save: vi
+      .fn<(...args: [OutboxProgress]) => Promise<void>>()
       .mockImplementation((progress: OutboxProgress) => {
         state = { ...progress };
         return Promise.resolve();
       }),
-    discard: jest.fn<Promise<void>, []>().mockImplementation(() => {
+    discard: vi.fn<() => Promise<void>>().mockImplementation(() => {
       const { resumeToken: _position, ...rest } = state;
       state = rest;
       return Promise.resolve();
@@ -121,7 +123,9 @@ const buildStatefulProgressRepository = (initial: OutboxProgress = {}) => {
 };
 
 const resolvingForwarder = () => ({
-  forward: jest.fn<Promise<void>, [OutboxRecord]>().mockResolvedValue(undefined)
+  forward: vi
+    .fn<(...args: [OutboxRecord]) => Promise<void>>()
+    .mockResolvedValue(undefined)
 });
 
 const CONFIG: OutboxTailerConfig = {
@@ -153,9 +157,9 @@ const buildTailer = (
 ) => {
   const dispatches = new DispatchRepositoryFake();
   const logger = fakeLogger();
-  const search = { trigger: jest.fn<void, []>() };
-  const save = jest.spyOn(progressRepository, 'save');
-  const discard = jest.spyOn(progressRepository, 'discard');
+  const search = { trigger: vi.fn<() => void>() };
+  const save = vi.spyOn(progressRepository, 'save');
+  const discard = vi.spyOn(progressRepository, 'discard');
   const reported: string[] = [];
   const report = (state: string) => () => {
     reported.push(state);
@@ -462,7 +466,7 @@ describe('ChangeStreamOutboxTailer', () => {
     });
 
     it('waits longer after each failure, up to the maximum', async () => {
-      const wait = jest.spyOn(globalThis, 'setTimeout');
+      const wait = vi.spyOn(globalThis, 'setTimeout');
       const { tailer } = buildTailer(
         new FakeOutboxCollection([
           { throwError: mongoError(6) },
@@ -492,7 +496,7 @@ describe('ChangeStreamOutboxTailer', () => {
         .map(([, , meta]) => meta);
 
     const waitsDuring = async (run: () => Promise<void>) => {
-      const wait = jest.spyOn(globalThis, 'setTimeout');
+      const wait = vi.spyOn(globalThis, 'setTimeout');
       await run();
       const waits = wait.mock.calls.map(([, ms]) => ms);
       wait.mockRestore();
@@ -744,8 +748,8 @@ describe('ChangeStreamOutboxTailer', () => {
         { inserts: [] }
       ]);
       const forwarder = {
-        forward: jest
-          .fn<Promise<void>, [OutboxRecord]>()
+        forward: vi
+          .fn<(...args: [OutboxRecord]) => Promise<void>>()
           .mockRejectedValueOnce(new Error('downstream unavailable'))
           .mockResolvedValue(undefined)
       };
@@ -764,8 +768,8 @@ describe('ChangeStreamOutboxTailer', () => {
         { inserts: [insert('id-1', tokenFailed)] }
       ]);
       const forwarder = {
-        forward: jest
-          .fn<Promise<void>, [OutboxRecord]>()
+        forward: vi
+          .fn<(...args: [OutboxRecord]) => Promise<void>>()
           .mockResolvedValueOnce(undefined)
           .mockRejectedValueOnce(new Error('downstream unavailable'))
           .mockResolvedValue(undefined)
@@ -803,18 +807,18 @@ describe('ChangeStreamOutboxTailer', () => {
         { inserts: [] }
       ]);
       const progressRepository = {
-        load: jest
-          .fn<Promise<OutboxProgress>, []>()
+        load: vi
+          .fn<() => Promise<OutboxProgress>>()
           .mockResolvedValueOnce({
             resumeToken: token,
             lastForwardedId: 'id-1'
           })
           .mockRejectedValueOnce(mongoUnavailable())
           .mockResolvedValue({ resumeToken: token, lastForwardedId: 'id-1' }),
-        save: jest
-          .fn<Promise<void>, [OutboxProgress]>()
+        save: vi
+          .fn<(...args: [OutboxProgress]) => Promise<void>>()
           .mockResolvedValue(undefined),
-        discard: jest.fn<Promise<void>, []>().mockResolvedValue(undefined)
+        discard: vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
       };
       const { tailer } = buildTailer(
         collection,

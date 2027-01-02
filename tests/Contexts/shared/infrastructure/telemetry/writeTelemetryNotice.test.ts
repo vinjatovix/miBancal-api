@@ -9,7 +9,7 @@ const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 describe('writeTelemetryNotice', () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('should write each notice as one line that parses as one JSON object', () => {
@@ -61,7 +61,7 @@ describe('writeTelemetryNotice', () => {
   });
 
   it('should not pass through the application logger', () => {
-    const createLogger = jest.spyOn(winston, 'createLogger');
+    const createLogger = vi.spyOn(winston, 'createLogger');
     captureTelemetryNotices();
 
     writeTelemetryNotice(

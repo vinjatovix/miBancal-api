@@ -1,5 +1,5 @@
-import { describe, expect, it } from '@jest/globals';
 import { Binary } from 'bson';
+import { describe, expect, it } from 'vitest';
 
 import { seedLotDomainMapper } from '../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotDomainMapper.js';
 import { seedLotInputMapper } from '../../../../../src/Contexts/Agro/SeedLots/mappers/seedLotInputMapper.js';

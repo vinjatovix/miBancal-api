@@ -5,6 +5,7 @@ import { MongoAnomalyRepository } from '../../../../../../src/Contexts/Agro/Anom
 import { randomBedId } from '../../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { BedRepository } from '../../../../../../src/Contexts/Agro/Beds/domain/repositories/interfaces/BedRepository.js';
+import { LogEntryComposer } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/services/LogEntryComposer.js';
 import { RecordCultivationLogEntry } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/index.js';
 import type { RecordCultivationLogEntryInput } from '../../../../../../src/Contexts/Agro/CultivationLogs/application/useCases/interfaces/RecordCultivationLogEntryInput.js';
 import type {
@@ -65,6 +66,7 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
         MongoCultivationLogEntryRepository
       ).singleton(),
       gardenInputRepository: asClass(MongoGardenInputRepository).singleton(),
+      logEntryComposer: asClass(LogEntryComposer).singleton(),
       plantQueryMapper: asClass(PlantQueryMapper).singleton(),
       plantRepository: asClass(MongoPlantRepository).singleton(),
       recordCultivationLogEntry: asClass(RecordCultivationLogEntry)
@@ -78,7 +80,7 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -502,12 +504,10 @@ describe('RecordCultivationLogEntry with stored gardens', () => {
 
     it('stores no entry when its event cannot be staged', async () => {
       const bed = await storedBed();
-      jest
-        .spyOn(
-          context.container.resolve<OutboxRepository>('outboxRepository'),
-          'stage'
-        )
-        .mockRejectedValue(new ForcedFailure());
+      vi.spyOn(
+        context.container.resolve<OutboxRepository>('outboxRepository'),
+        'stage'
+      ).mockRejectedValue(new ForcedFailure());
 
       await expect(
         useCase.execute(onBed(bed, 'watering'))

@@ -1,6 +1,8 @@
 import type { CalendarDate } from '../../../../../../shared/domain/value-objects/CalendarDate.js';
 import type { UserId } from '../../../../../Auth/domain/UserId.js';
 import type { Metadata } from '../../../../../shared/domain/valueObject/Metadata.js';
+import type { CultivationLogEntryId } from '../../../../CultivationLogs/domain/CultivationLogEntryId.js';
+import type { LoggedEntryKey } from '../../LoggedAction.js';
 import type { ReminderId } from '../../ReminderId.js';
 import type { DismissalReason } from '../../value-objects/DismissalReason.js';
 import type { ReminderAnomalySlug } from '../../value-objects/ReminderAnomalySlug.js';
@@ -27,6 +29,9 @@ export type ReminderProps = {
   provenance: ReminderProvenance;
   deferral?: ReminderDeferral | undefined;
   resolutionCode?: ResolutionCode | undefined;
+  recordedEntryIds?: readonly CultivationLogEntryId[] | undefined;
+  resolvedByEntry?: LoggedEntryKey | undefined;
+  changedByPerson?: true | undefined;
   metadata: Metadata;
   version: number;
 };

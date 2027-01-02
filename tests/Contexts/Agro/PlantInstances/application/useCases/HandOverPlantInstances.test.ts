@@ -1,3 +1,5 @@
+import type { Mock, MockInstance } from 'vitest';
+
 import type { Bed } from '../../../../../../src/Contexts/Agro/Beds/domain/entities/Bed.js';
 import type { Handover } from '../../../../../../src/Contexts/Agro/PlantInstances/application/interfaces/HandoverLog.js';
 import {
@@ -50,8 +52,8 @@ describe('HandOverPlantInstances', () => {
   let plantRepository: PlantRepositoryMock;
   let seedLotLookup: SeedLotLookupMock;
   let unitOfWork: UnitOfWorkMock;
-  let publish: jest.Mock<Promise<void>, [DomainEvent[]]>;
-  let record: jest.Mock<Promise<void>, [Handover]>;
+  let publish: Mock<(...args: [DomainEvent[]]) => Promise<void>>;
+  let record: Mock<(...args: [Handover]) => Promise<void>>;
   let useCase: HandOverPlantInstances;
   let giver: UserSessionInfo;
   let plant: Plant;
@@ -113,8 +115,12 @@ describe('HandOverPlantInstances', () => {
     plantRepository.addToStorage(plant);
     seedLotLookup = new SeedLotLookupMock();
     unitOfWork = new UnitOfWorkMock();
-    publish = jest.fn<Promise<void>, [DomainEvent[]]>().mockResolvedValue();
-    record = jest.fn<Promise<void>, [Handover]>().mockResolvedValue();
+    publish = vi
+      .fn<(...args: [DomainEvent[]]) => Promise<void>>()
+      .mockResolvedValue();
+    record = vi
+      .fn<(...args: [Handover]) => Promise<void>>()
+      .mockResolvedValue();
     origin = squareBed(garden.editorsOwn);
     target = squareBed(garden.shared);
     useCase = new HandOverPlantInstances({
@@ -126,7 +132,7 @@ describe('HandOverPlantInstances', () => {
       cropSpatialService: new CropSpatialService(),
       handoverLog: { record },
       unitOfWork,
-      eventBus: { publish, subscribe: jest.fn() },
+      eventBus: { publish, subscribe: vi.fn() },
       clock: () => NOW
     });
   });
@@ -261,7 +267,7 @@ describe('HandOverPlantInstances', () => {
         cropIn(origin),
         cropIn(origin, { position: new Coordinates(10, 10) })
       ];
-      const raise = jest.spyOn(
+      const raise = vi.spyOn(
         garden.bedRepository,
         'conditionalIncrementVersion'
       );
@@ -280,12 +286,12 @@ describe('HandOverPlantInstances', () => {
     it('raises the version that was checked, not one read again later', async () => {
       const crop = cropIn(origin);
       const checkedVersion = target.version;
-      const raise = jest.spyOn(
+      const raise = vi.spyOn(
         garden.bedRepository,
         'conditionalIncrementVersion'
       );
       const run = unitOfWork.run.bind(unitOfWork);
-      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
         await garden.bedRepository.conditionalIncrementVersion(
           target.id,
           checkedVersion
@@ -302,13 +308,11 @@ describe('HandOverPlantInstances', () => {
 
     it('writes the same records when the unit runs again', async () => {
       const crop = cropIn(origin);
-      const close = jest.spyOn(
-        garden.plantInstanceRepository,
-        'updateWithDiff'
-      );
-      jest
-        .spyOn(garden.bedRepository, 'conditionalIncrementVersion')
-        .mockResolvedValue();
+      const close = vi.spyOn(garden.plantInstanceRepository, 'updateWithDiff');
+      vi.spyOn(
+        garden.bedRepository,
+        'conditionalIncrementVersion'
+      ).mockResolvedValue();
       unitOfWork.retryWorkOnce();
 
       await handOver([itemFor(crop)]);
@@ -325,12 +329,12 @@ describe('HandOverPlantInstances', () => {
   });
 
   describe('refusing the whole request', () => {
-    let raise: jest.SpyInstance;
-    let close: jest.SpyInstance;
+    let raise: MockInstance;
+    let close: MockInstance;
 
     beforeEach(() => {
-      raise = jest.spyOn(garden.bedRepository, 'conditionalIncrementVersion');
-      close = jest.spyOn(garden.plantInstanceRepository, 'updateWithDiff');
+      raise = vi.spyOn(garden.bedRepository, 'conditionalIncrementVersion');
+      close = vi.spyOn(garden.plantInstanceRepository, 'updateWithDiff');
     });
 
     const expectNothingWritten = (): void => {
@@ -520,7 +524,7 @@ describe('HandOverPlantInstances', () => {
     it('stores nothing when the access ends after the first check', async () => {
       const crop = cropIn(origin);
       const run = unitOfWork.run.bind(unitOfWork);
-      jest.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
+      vi.spyOn(unitOfWork, 'run').mockImplementation(async (work) => {
         await garden.endAccess();
         return run(work);
       });
@@ -536,13 +540,13 @@ describe('HandOverPlantInstances', () => {
     const crop = cropIn(origin);
     const { bedRepository, plantInstanceRepository } = garden;
     for (const [name, spy] of [
-      ['raise', jest.spyOn(bedRepository, 'conditionalIncrementVersion')],
-      ['close', jest.spyOn(plantInstanceRepository, 'updateWithDiff')],
-      ['insert', jest.spyOn(plantInstanceRepository, 'saveMany')],
+      ['raise', vi.spyOn(bedRepository, 'conditionalIncrementVersion')],
+      ['close', vi.spyOn(plantInstanceRepository, 'updateWithDiff')],
+      ['insert', vi.spyOn(plantInstanceRepository, 'saveMany')],
       ['log', record],
       ['publish', publish]
     ] as const) {
-      (spy as jest.Mock).mockImplementation(
+      (spy as Mock).mockImplementation(
         unitOfWork.trace(name, () => Promise.resolve())
       );
     }

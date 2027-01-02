@@ -1,3 +1,5 @@
+import type { MockInstance } from 'vitest';
+
 import { ensureConfusedWithExist } from '../../../../../../src/Contexts/Agro/Anomalies/application/useCases/ensureConfusedWithExist.js';
 import { InvalidArgumentException } from '../../../../../../src/Contexts/shared/domain/errors/index.js';
 import { AnomalyReadRepositoryMock } from '../../__mocks__/AnomalyReadRepositoryMock.js';
@@ -5,11 +7,11 @@ import { AnomalyReadViewMother } from '../queries/AnomalyReadViewMother.js';
 
 describe('ensureConfusedWithExist', () => {
   let readRepository: AnomalyReadRepositoryMock;
-  let lookup: jest.SpyInstance;
+  let lookup: MockInstance;
 
   beforeEach(() => {
     readRepository = new AnomalyReadRepositoryMock();
-    lookup = jest.spyOn(readRepository, 'findExistingSlugs');
+    lookup = vi.spyOn(readRepository, 'findExistingSlugs');
   });
 
   it('is a no-op for undefined without any lookup', async () => {

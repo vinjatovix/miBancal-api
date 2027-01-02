@@ -57,7 +57,7 @@ describe('ExportPersonalDataController', () => {
 
   it('forwards a failure of the use case to the error handler without starting the download', async () => {
     const failure = new TypeError('storage unavailable');
-    jest.spyOn(exportPersonalData, 'execute').mockRejectedValue(failure);
+    vi.spyOn(exportPersonalData, 'execute').mockRejectedValue(failure);
     const { res, status, set } = buildResponse({ user: sessionUser });
     const next = buildNext();
 

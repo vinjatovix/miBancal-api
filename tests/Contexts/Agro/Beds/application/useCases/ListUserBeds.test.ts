@@ -89,7 +89,7 @@ describe('ListUserBeds', () => {
   it('should filter beds by locationId when filter is provided', async () => {
     const userId = randomUserId();
     const locationId = random.uuid();
-    const findByUserSpy = jest
+    const findByUserSpy = vi
       .spyOn(repository, 'findByUserId')
       .mockResolvedValue([]);
 

@@ -86,19 +86,21 @@ describe('convention checks', () => {
   });
 
   describe('package scripts', () => {
-    it('refuses a script with --forceExit', () => {
+    it('refuses a script that ignores unhandled errors', () => {
       const findings = checkPackageScripts({
-        'test:unit:nodb': 'jest --selectProjects no-db --forceExit'
+        'test:unit:nodb':
+          'vitest run --project no-db --dangerouslyIgnoreUnhandledErrors'
       });
 
       expect(findings).toHaveLength(1);
       expect(findings[0]?.path).toBe('package.json');
     });
 
-    it('accepts --detectOpenHandles', () => {
+    it('accepts the diagnostic of open resources', () => {
       expect(
         checkPackageScripts({
-          'test:unit:leaks': 'jest --detectOpenHandles --runInBand'
+          'test:unit:leaks':
+            'vitest run --detectAsyncLeaks --no-file-parallelism'
         })
       ).toEqual([]);
     });

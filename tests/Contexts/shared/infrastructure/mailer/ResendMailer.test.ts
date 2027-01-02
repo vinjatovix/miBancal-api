@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import {
   MailDeliveryException,
   type EmailMessage,
@@ -35,7 +37,6 @@ const hangingFetch = (_url: FetchArgs[0], init?: FetchArgs[1]) =>
   new Promise<Response>((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => {
       const reason: unknown = init.signal?.reason;
-      // Jest's sandbox has its own `Error`, so check the abort reason's own class.
       reject(
         reason instanceof DOMException ? reason : new TypeError('aborted')
       );
@@ -46,7 +47,7 @@ const buildMailer = ({
   name,
   timeoutMs = 5000
 }: { name?: string; timeoutMs?: number } = {}) => {
-  const fetchMock = jest.fn<Promise<Response>, FetchArgs>();
+  const fetchMock = vi.fn<(...args: FetchArgs) => Promise<Response>>();
   const logger = fakeLogger();
   const apiKey = `re_${random.word({ min: 16, max: 24 })}`;
   const address = EmailMother.random().value;
@@ -64,7 +65,7 @@ const buildMailer = ({
 };
 
 const sentRequest = (
-  fetchMock: jest.Mock<Promise<Response>, FetchArgs>
+  fetchMock: Mock<(...args: FetchArgs) => Promise<Response>>
 ): { url: string; init: RequestInit; body: Record<string, unknown> } => {
   const [url, init] = fetchMock.mock.calls[0] ?? [];
   if (typeof url !== 'string' || !init || typeof init.body !== 'string') {

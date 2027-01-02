@@ -50,16 +50,16 @@ const buildWorkerConfig = (): WorkerConfig => ({
 });
 
 const buildLogger = (): AppLogger => ({
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 });
 
 const buildDbWithPendingOutboxEvent = (createdAt: Date): Db => {
-  const outbox = { findOne: jest.fn().mockResolvedValue({ createdAt }) };
+  const outbox = { findOne: vi.fn().mockResolvedValue({ createdAt }) };
   return {
-    collection: jest.fn((name: string) => (name === 'outbox' ? outbox : {}))
+    collection: vi.fn((name: string) => (name === 'outbox' ? outbox : {}))
   } as unknown as Db;
 };
 
@@ -107,19 +107,19 @@ describe('createWorkerContainer', () => {
 
   describe('limits of the recovery', () => {
     beforeEach(() => {
-      jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+      vi.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
     });
 
     afterEach(() => {
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
     });
 
     const buildContainer = (running: boolean) => {
-      const nextPage = jest
-        .fn<Promise<[]>, [PendingPageQuery]>()
+      const nextPage = vi
+        .fn<(...args: [PendingPageQuery]) => Promise<[]>>()
         .mockResolvedValue([]);
-      const hasOverdue = jest
-        .fn<Promise<boolean>, [OverdueQuery]>()
+      const hasOverdue = vi
+        .fn<(...args: [OverdueQuery]) => Promise<boolean>>()
         .mockResolvedValue(false);
       const schedulers = {
         search: new ManualScheduler(),
@@ -195,7 +195,7 @@ describe('createWorkerContainer', () => {
     );
 
     it('ends the process with code 1 when the live reader stopped', async () => {
-      const exit = jest
+      const exit = vi
         .spyOn(process, 'exit')
         .mockImplementation(() => undefined as never);
       const { container, schedulers } = buildContainer(false);
@@ -210,19 +210,19 @@ describe('createWorkerContainer', () => {
 
   describe('silent live reader', () => {
     beforeEach(() => {
-      jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+      vi.useFakeTimers({ toNotFake: ['setImmediate'] });
     });
 
     afterEach(() => {
-      jest.useRealTimers();
-      jest.restoreAllMocks();
+      vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it('waits at most 2 s for the discard of its position before the exit', async () => {
-      const exit = jest.fn<void, [number]>();
+      const exit = vi.fn<(...args: [number]) => void>();
       const watchdogScheduler = new ManualScheduler();
-      const discardUnprovenPosition = jest
-        .fn<Promise<void>, []>()
+      const discardUnprovenPosition = vi
+        .fn<() => Promise<void>>()
         .mockReturnValue(new Promise(() => undefined));
       const container = createWorkerContainer({
         db: buildDbWithPendingOutboxEvent(NOW),
@@ -240,17 +240,18 @@ describe('createWorkerContainer', () => {
         scheduler: asValue(watchdogScheduler),
         exit: asValue(exit)
       });
-      jest
-        .spyOn(container.resolve('liveReaderHealth'), 'silentForMs')
-        .mockReturnValue(30_001);
+      vi.spyOn(
+        container.resolve('liveReaderHealth'),
+        'silentForMs'
+      ).mockReturnValue(30_001);
       container.resolve('watchdog').start();
 
       watchdogScheduler.tick();
       await settle();
-      await jest.advanceTimersByTimeAsync(1_999);
+      await vi.advanceTimersByTimeAsync(1_999);
       expect(discardUnprovenPosition).toHaveBeenCalledTimes(1);
       expect(exit).not.toHaveBeenCalled();
-      await jest.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(1);
 
       expect(exit.mock.calls).toEqual([[1]]);
     });
@@ -262,12 +263,12 @@ describe('createWorkerContainer', () => {
     beforeEach(() => {
       inMemory = buildInMemoryMeter();
       metrics.setGlobalMeterProvider(inMemory.provider);
-      jest.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
+      vi.spyOn(Date, 'now').mockReturnValue(NOW.getTime());
     });
 
     afterEach(() => {
       metrics.disable();
-      jest.restoreAllMocks();
+      vi.restoreAllMocks();
     });
 
     it('reports how long the oldest pending outbox event has waited once the gauge starts', async () => {

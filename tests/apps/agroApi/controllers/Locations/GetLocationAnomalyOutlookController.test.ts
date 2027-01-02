@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from '@jest/globals';
 import type { NextFunction } from 'express';
 import httpStatus from 'http-status';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { GetLocationAnomalyOutlookController } from '../../../../../src/apps/agroApi/controllers/Locations/GetLocationAnomalyOutlookController.js';
 import { getLocationAnomalyOutlookRequest } from '../../../../../src/apps/agroApi/controllers/Locations/requestSchemas.js';

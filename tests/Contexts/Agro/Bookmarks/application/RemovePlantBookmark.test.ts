@@ -24,10 +24,10 @@ describe('RemovePlantBookmark', () => {
   };
 
   const buildMocks = () => {
-    const updateWithDiffMock = jest.fn().mockResolvedValue('written');
-    const findByUserIdMock = jest.fn();
-    const saveMock = jest.fn().mockResolvedValue(undefined);
-    const findByIdMock = jest.fn();
+    const updateWithDiffMock = vi.fn().mockResolvedValue('written');
+    const findByUserIdMock = vi.fn();
+    const saveMock = vi.fn().mockResolvedValue(undefined);
+    const findByIdMock = vi.fn();
 
     const userBookmarksRepository: UserBookmarksRepository = {
       findById: findByIdMock,

@@ -103,7 +103,7 @@ describe('UpdateBed next to greenhouses', () => {
 
   it('does not read the greenhouses for a rename', async () => {
     const bed = canvas.bedAt({ x: 1000, y: 1000 });
-    const read = jest.spyOn(
+    const read = vi.spyOn(
       canvas.dependencies.greenhouseRepository,
       'findActiveByLocation'
     );

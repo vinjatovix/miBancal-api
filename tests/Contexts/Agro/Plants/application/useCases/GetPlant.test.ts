@@ -264,7 +264,7 @@ describe('GetPlant', () => {
     it('serves a repeated read from cache without re-querying the repository', async () => {
       const plant = PlantReadViewMother.tomato();
       repository.addToStorage(plant);
-      const findActiveById = jest.spyOn(repository, 'findActiveById');
+      const findActiveById = vi.spyOn(repository, 'findActiveById');
 
       await getPlant.execute(plant.id, USER);
       await getPlant.execute(plant.id, USER);

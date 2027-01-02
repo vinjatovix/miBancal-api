@@ -1,35 +1,37 @@
 import { inspect } from 'node:util';
 
+import type { Mock } from 'vitest';
+
 import type { MongoConfig } from '../../../../../src/shared/infrastructure/persistence/mongo/interfaces/index.js';
 import { MongoClientFactory } from '../../../../../src/shared/infrastructure/persistence/mongo/MongoClientFactory.js';
-import type * as RecordedLogger from '../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js';
 import { recordedLogger } from '../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js';
 import { seeded } from '../../../../Contexts/shared/plugins/masking/__fixtures__/seededValues.js';
 
-jest.mock('../../../../../src/Contexts/shared/plugins/logger.plugin.js', () =>
-  jest
-    .requireActual<typeof RecordedLogger>(
-      '../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js'
-    )
-    .loggerPluginMock()
+vi.mock(
+  '../../../../../src/Contexts/shared/plugins/logger.plugin.js',
+  async () =>
+    (
+      await import('../../../../Contexts/Auth/application/__fixtures__/recordedLogger.js')
+    ).loggerPluginMock()
 );
 
-const createIndex = jest.fn();
-const collection = jest.fn(() => ({ createIndex }));
-const db = jest.fn(() => ({ collection }));
-const connect = jest.fn(() => Promise.resolve());
-const close = jest.fn(() => Promise.resolve());
+const createIndex = vi.fn();
+const collection = vi.fn(() => ({ createIndex }));
+const db = vi.fn(() => ({ collection }));
+const connect = vi.fn(() => Promise.resolve());
+const close = vi.fn(() => Promise.resolve());
 
-jest.mock('mongodb', () => ({
-  MongoClient: jest.fn(() => ({ connect, close, db }))
+vi.mock('mongodb', () => ({
+  MongoClient: vi.fn(function MongoClient() {
+    return { connect, close, db };
+  })
 }));
 
 const RETRY_INTERVAL_MS = 5000;
 const MAX_ATTEMPTS = 3;
 
-const { MongoClient: mockMongoClient } = jest.requireMock<{
-  MongoClient: jest.Mock;
-}>('mongodb');
+const { MongoClient: mockMongoClient } =
+  (await import('mongodb')) as unknown as { MongoClient: Mock };
 
 const buildConfig = (): MongoConfig => ({
   connection: 'mongodb',
@@ -44,12 +46,13 @@ const buildConfig = (): MongoConfig => ({
 
 describe('MongoClientFactory', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     connect.mockImplementation(() => Promise.resolve());
   });
 
@@ -100,9 +103,26 @@ describe('MongoClientFactory', () => {
     expect(inspect(refused)).not.toContain(seeded.secret);
   });
 
+  it.each([
+    ['the test environment', { NODE_ENV: 'test', VITEST: undefined }],
+    ['the test runner', { NODE_ENV: 'production', VITEST: 'true' }]
+  ])('should refuse a hosted database under %s', async (_case, environment) => {
+    Object.entries(environment).forEach(([name, value]) =>
+      vi.stubEnv(name, value)
+    );
+
+    await expect(
+      MongoClientFactory.createClient('hosted-ctx', {
+        ...buildConfig(),
+        connectionString: 'mongodb+srv://cluster0.mongodb.net/agro'
+      })
+    ).rejects.toThrow(/test environment/);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it('should log the connection through the logger', async () => {
     const consoleSpies = ['info', 'warn', 'error'].map((method) =>
-      jest.spyOn(console, method as 'info')
+      vi.spyOn(console, method as 'info')
     );
 
     await MongoClientFactory.createClient('logged-ctx', buildConfig());
@@ -118,12 +138,12 @@ describe('MongoClientFactory', () => {
     const failure = new TypeError(`auth failed for ${seeded.email}`);
 
     const failEveryAttempt = async (): Promise<void> => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       connect.mockRejectedValue(failure);
       const refused = expect(
         MongoClientFactory.createClient('failing-ctx', buildConfig())
       ).rejects.toBe(failure);
-      await jest.runAllTimersAsync();
+      await vi.runAllTimersAsync();
       await refused;
     };
 
@@ -157,7 +177,7 @@ describe('MongoClientFactory', () => {
 
     it('should write nothing to the console', async () => {
       const consoleSpies = ['info', 'warn', 'error', 'log'].map((method) =>
-        jest.spyOn(console, method as 'info')
+        vi.spyOn(console, method as 'info')
       );
 
       await failEveryAttempt();

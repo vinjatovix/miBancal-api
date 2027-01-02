@@ -155,12 +155,12 @@ export class AccountSessions {
   /** Runs `change` once, after the next read of the account and before its write. */
   beforeNextWrite(change: () => Promise<void>): void {
     const update = this.authRepository.update.bind(this.authRepository);
-    jest
-      .spyOn(this.authRepository, 'update')
-      .mockImplementationOnce(async (before, after) => {
+    vi.spyOn(this.authRepository, 'update').mockImplementationOnce(
+      async (before, after) => {
         await change();
         return update(before, after);
-      });
+      }
+    );
   }
 
   /** Runs `change` once, after the renewal read the session and before it extends it. */
@@ -168,11 +168,11 @@ export class AccountSessions {
     const extend = this.userSessionRepository.extend.bind(
       this.userSessionRepository
     );
-    jest
-      .spyOn(this.userSessionRepository, 'extend')
-      .mockImplementationOnce(async (id, expiresAt, at) => {
+    vi.spyOn(this.userSessionRepository, 'extend').mockImplementationOnce(
+      async (id, expiresAt, at) => {
         await change();
         return extend(id, expiresAt, at);
-      });
+      }
+    );
   }
 }

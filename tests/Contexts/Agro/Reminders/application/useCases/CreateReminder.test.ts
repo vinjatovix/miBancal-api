@@ -117,7 +117,7 @@ describe('CreateReminder', () => {
   });
 
   it('should never read crops for a bed reminder', async () => {
-    const read = jest.spyOn(crops, 'findActiveOfAnyOwnerByIds');
+    const read = vi.spyOn(crops, 'findActiveOfAnyOwnerByIds');
 
     await useCase.execute(bedInput(), ACTOR);
 
@@ -149,7 +149,7 @@ describe('CreateReminder', () => {
 
   it('should answer not found for a missing bed before reading any crop', async () => {
     const crop = addCrop();
-    const read = jest.spyOn(crops, 'findActiveOfAnyOwnerByIds');
+    const read = vi.spyOn(crops, 'findActiveOfAnyOwnerByIds');
 
     const create = useCase.execute(
       { ...cropInput([crop.id]), bedId: randomBedId() },

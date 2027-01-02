@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import type { CacheRepository } from '../../../../../src/Contexts/shared/application/cache/index.js';
 import {
   InMemoryCache,
@@ -10,11 +12,11 @@ const buildFallback = () =>
   new InMemoryCache({ maxEntries: 50, defaultTtlSeconds: 30 });
 
 const failingPrimary = (): CacheRepository => ({
-  get: jest.fn(() => Promise.reject(new Error('redis down'))),
-  set: jest.fn(() => Promise.reject(new Error('redis down'))),
-  delete: jest.fn(() => Promise.reject(new Error('redis down'))),
-  bumpGeneration: jest.fn(() => Promise.reject(new Error('redis down'))),
-  currentGeneration: jest.fn(() => Promise.reject(new Error('redis down')))
+  get: vi.fn(() => Promise.reject(new Error('redis down'))),
+  set: vi.fn(() => Promise.reject(new Error('redis down'))),
+  delete: vi.fn(() => Promise.reject(new Error('redis down'))),
+  bumpGeneration: vi.fn(() => Promise.reject(new Error('redis down'))),
+  currentGeneration: vi.fn(() => Promise.reject(new Error('redis down')))
 });
 
 const healthyPrimary = (): CacheRepositoryFake => {
@@ -28,17 +30,17 @@ describe('ResilientCache', () => {
 
   beforeEach(() => {
     logger = fakeLogger();
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date('2026-11-13T00:00:00.000Z'));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-13T00:00:00.000Z'));
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('abandons a primary call that exceeds the timeout ceiling and serves the fallback', async () => {
     const primary = failingPrimary();
-    (primary.get as jest.Mock).mockImplementation(
+    (primary.get as Mock).mockImplementation(
       () => new Promise(() => undefined)
     );
     const fallback = buildFallback();
@@ -52,7 +54,7 @@ describe('ResilientCache', () => {
     });
 
     const pending = cache.get('k');
-    await jest.advanceTimersByTimeAsync(50);
+    await vi.advanceTimersByTimeAsync(50);
 
     await expect(pending).resolves.toBe('from-fallback');
   });
@@ -117,7 +119,7 @@ describe('ResilientCache', () => {
 
   it('caps the fallback TTL so a long catalog TTL cannot pin stale fallback data', async () => {
     const fallback = buildFallback();
-    const setSpy = jest.spyOn(fallback, 'set');
+    const setSpy = vi.spyOn(fallback, 'set');
     const cache = new ResilientCache({
       primary: failingPrimary(),
       fallback,
@@ -150,7 +152,7 @@ describe('ResilientCache', () => {
   it('auto-recovers and logs a single info once the primary responds again', async () => {
     let healthy = false;
     const primary = failingPrimary();
-    (primary.get as jest.Mock).mockImplementation(() =>
+    (primary.get as Mock).mockImplementation(() =>
       healthy
         ? Promise.resolve('live')
         : Promise.reject(new Error('redis down'))
@@ -166,7 +168,7 @@ describe('ResilientCache', () => {
 
     await cache.get('k');
     healthy = true;
-    jest.advanceTimersByTime(101);
+    vi.advanceTimersByTime(101);
 
     const result = await cache.get('k');
 
@@ -176,7 +178,7 @@ describe('ResilientCache', () => {
 
   it('does not probe the down primary on every request while degraded', async () => {
     const primary = failingPrimary();
-    const getSpy = jest.spyOn(primary, 'get');
+    const getSpy = vi.spyOn(primary, 'get');
     const cache = new ResilientCache({
       primary,
       fallback: buildFallback(),
@@ -195,7 +197,7 @@ describe('ResilientCache', () => {
 
   it('delegates clear to fallback when clearable', () => {
     const fallback = buildFallback();
-    const clearSpy = jest.spyOn(fallback, 'clear');
+    const clearSpy = vi.spyOn(fallback, 'clear');
     const cache = new ResilientCache({
       primary: failingPrimary(),
       fallback,
@@ -212,7 +214,7 @@ describe('ResilientCache', () => {
   it('serves reads directly from primary when healthy without reading fallback', async () => {
     const primary = healthyPrimary();
     const fallback = buildFallback();
-    const fallbackGetSpy = jest.spyOn(fallback, 'get');
+    const fallbackGetSpy = vi.spyOn(fallback, 'get');
     const cache = new ResilientCache({
       primary,
       fallback,

@@ -3,6 +3,7 @@ import type {
   LogRecordExporter,
   ReadableLogRecord
 } from '@opentelemetry/sdk-logs';
+import type { Mock } from 'vitest';
 
 type ExportArguments = Parameters<LogRecordExporter['export']>;
 type ExportResult = Parameters<ExportArguments[1]>[0];
@@ -30,9 +31,9 @@ export const buildLogRecord = (body: string): ReadableLogRecord => ({
 });
 
 export type FakeLogExporter = {
-  export: jest.Mock<void, ExportArguments>;
-  shutdown: jest.Mock<Promise<void>, []>;
-  forceFlush: jest.Mock<Promise<void>, []>;
+  export: Mock<(...args: ExportArguments) => void>;
+  shutdown: Mock<() => Promise<void>>;
+  forceFlush: Mock<() => Promise<void>>;
   answerWith: (result: ExportResult) => void;
 };
 
@@ -40,11 +41,13 @@ export const buildFakeLogExporter = (): FakeLogExporter => {
   let nextResult = EXPORT_SUCCEEDED;
 
   return {
-    export: jest.fn<void, ExportArguments>((_records, resultCallback) => {
-      resultCallback(nextResult);
-    }),
-    shutdown: jest.fn<Promise<void>, []>(() => Promise.resolve()),
-    forceFlush: jest.fn<Promise<void>, []>(() => Promise.resolve()),
+    export: vi.fn<(...args: ExportArguments) => void>(
+      (_records, resultCallback) => {
+        resultCallback(nextResult);
+      }
+    ),
+    shutdown: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    forceFlush: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     answerWith: (result) => {
       nextResult = result;
     }

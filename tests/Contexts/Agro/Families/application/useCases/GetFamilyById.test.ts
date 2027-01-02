@@ -79,7 +79,7 @@ describe('GetFamilyById', () => {
   it('serves a repeated read from cache without re-querying the repository', async () => {
     const family = FamilyReadViewMother.base();
     repository.addToStorage(family);
-    const findById = jest.spyOn(repository, 'findById');
+    const findById = vi.spyOn(repository, 'findById');
 
     await useCase.execute(family.id);
     await useCase.execute(family.id);

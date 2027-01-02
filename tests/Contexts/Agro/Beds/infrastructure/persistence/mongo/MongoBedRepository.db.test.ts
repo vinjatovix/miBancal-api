@@ -114,7 +114,7 @@ describe('MongoBedRepository', () => {
 
     it('should propagate infrastructure failures instead of returning null', async () => {
       const error = new Error('connection lost');
-      const findOne = jest
+      const findOne = vi
         .spyOn(Collection.prototype, 'findOne')
         .mockRejectedValueOnce(error);
 
@@ -709,7 +709,7 @@ describe('MongoBedRepository', () => {
     it('should not count documents after a successful conditional write', async () => {
       const bed = BedFactory.create();
       await repository.save(bed);
-      const countSpy = jest.spyOn(Collection.prototype, 'countDocuments');
+      const countSpy = vi.spyOn(Collection.prototype, 'countDocuments');
 
       try {
         const current = bedDomainMapper.toPrimitives(bed);
@@ -733,7 +733,7 @@ describe('MongoBedRepository', () => {
         ...stale,
         name: 'First writer'
       });
-      const countSpy = jest.spyOn(Collection.prototype, 'countDocuments');
+      const countSpy = vi.spyOn(Collection.prototype, 'countDocuments');
 
       try {
         await expect(
@@ -1266,7 +1266,7 @@ describe('MongoBedRepository', () => {
     });
 
     it('asks nothing when no location is shared', async () => {
-      const find = jest.spyOn(Collection.prototype, 'find');
+      const find = vi.spyOn(Collection.prototype, 'find');
 
       try {
         await expect(

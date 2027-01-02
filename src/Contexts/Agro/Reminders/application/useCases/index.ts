@@ -1,5 +1,10 @@
+export { CompleteReminder } from './CompleteReminder.js';
+export { CorrectReminderCompletion } from './CorrectReminderCompletion.js';
 export { CreateReminder } from './CreateReminder.js';
 export { DeleteReminder } from './DeleteReminder.js';
 export { GetReminderById } from './GetReminderById.js';
+export { GetReminderCompletion } from './GetReminderCompletion.js';
 export { ListUserReminders } from './ListUserReminders.js';
+export { PreviewEntryDeletion } from './PreviewEntryDeletion.js';
+export { UndoReminderCompletion } from './UndoReminderCompletion.js';
 export { UpdateReminder } from './UpdateReminder.js';

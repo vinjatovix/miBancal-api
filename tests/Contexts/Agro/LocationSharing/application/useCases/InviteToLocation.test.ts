@@ -128,16 +128,14 @@ describe('InviteToLocation', () => {
         invitedEmailRepository.replace.bind(invitedEmailRepository)
       );
       const operations = [
-        jest
+        vi
           .spyOn(garden.locationRepository, 'reserveSharingGuard')
           .mockImplementation(guard),
-        jest.spyOn(garden.locationAccessRepository, 'findAllByLocation'),
-        jest.spyOn(desk.accountNameReader, 'emailsOf'),
-        jest.spyOn(desk.authRepository, 'search'),
-        jest.spyOn(invitedEmailRepository, 'findStoredByLocationAndEmail'),
-        jest
-          .spyOn(invitedEmailRepository, 'replace')
-          .mockImplementation(replace)
+        vi.spyOn(garden.locationAccessRepository, 'findAllByLocation'),
+        vi.spyOn(desk.accountNameReader, 'emailsOf'),
+        vi.spyOn(desk.authRepository, 'search'),
+        vi.spyOn(invitedEmailRepository, 'findStoredByLocationAndEmail'),
+        vi.spyOn(invitedEmailRepository, 'replace').mockImplementation(replace)
       ];
 
       await invite();
@@ -179,9 +177,10 @@ describe('InviteToLocation', () => {
     desk.registerGuest();
     desk.unitOfWork.retryWorkOnce();
     // A real retry starts from the state before the first attempt.
-    jest
-      .spyOn(desk.invitedEmailRepository, 'findStoredByLocationAndEmail')
-      .mockResolvedValue(null);
+    vi.spyOn(
+      desk.invitedEmailRepository,
+      'findStoredByLocationAndEmail'
+    ).mockResolvedValue(null);
 
     await invite();
 
@@ -198,7 +197,7 @@ describe('InviteToLocation', () => {
   });
 
   it('counts the request outside the unit of work', async () => {
-    const admit = jest.spyOn(desk.invitationQuotaRepository, 'admitRequest');
+    const admit = vi.spyOn(desk.invitationQuotaRepository, 'admitRequest');
     admit.mockImplementation(() => {
       expect(desk.unitOfWork.isInsideUnit()).toBe(false);
       return Promise.resolve(true);
@@ -270,9 +269,10 @@ describe('InviteToLocation', () => {
   });
 
   it('does not find a location deleted after it was opened', async () => {
-    jest
-      .spyOn(desk.garden.locationRepository, 'reserveSharingGuard')
-      .mockResolvedValue(false);
+    vi.spyOn(
+      desk.garden.locationRepository,
+      'reserveSharingGuard'
+    ).mockResolvedValue(false);
 
     await expect(invite()).rejects.toThrow(DomainNotFoundException);
     expect(desk.invitedEmailRepository.stored()).toEqual([]);

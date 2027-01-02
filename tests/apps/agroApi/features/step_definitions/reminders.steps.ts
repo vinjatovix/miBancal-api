@@ -3,6 +3,9 @@ import { assert } from 'chai';
 import { Binary, type Document } from 'mongodb';
 
 import { createBedId } from '../../../../../src/Contexts/Agro/Beds/domain/BedId.js';
+import { createCultivationLogEntryId } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/CultivationLogEntryId.js';
+import type { CultivationLogEntry } from '../../../../../src/Contexts/Agro/CultivationLogs/domain/entities/CultivationLogEntry.js';
+import { cultivationLogEntryPersistenceMapper } from '../../../../../src/Contexts/Agro/CultivationLogs/mappers/cultivationLogEntryPersistenceMapper.js';
 import { createPlantInstanceId } from '../../../../../src/Contexts/Agro/PlantInstances/domain/PlantInstanceId.js';
 import { plantInstancePersistenceMapper } from '../../../../../src/Contexts/Agro/PlantInstances/mappers/plantInstancePersistenceMapper.js';
 import type { Reminder } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
@@ -18,6 +21,7 @@ import {
   DISMISSAL_CODES,
   type DismissalCode
 } from '../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ResolutionCode.js';
+import { createReminderId } from '../../../../../src/Contexts/Agro/Reminders/domain/ReminderId.js';
 import { SYSTEM_ACTOR } from '../../../../../src/Contexts/Agro/Reminders/domain/systemActor.js';
 import {
   OUTLOOK_ENTRIES,
@@ -30,6 +34,7 @@ import {
   toMongoId
 } from '../../../../../src/Contexts/shared/infrastructure/persistence/mongo/MongoId.js';
 import { CalendarDate } from '../../../../../src/shared/domain/value-objects/CalendarDate.js';
+import { CultivationLogEntryMother } from '../../../../Contexts/Agro/CultivationLogs/domain/mothers/CultivationLogEntryMother.js';
 import { PlantInstanceMother } from '../../../../Contexts/Agro/PlantInstances/domain/mothers/PlantInstanceMother.js';
 import {
   ReminderMother,
@@ -41,6 +46,7 @@ import {
   assertField,
   buildRequest,
   cropIdsOf,
+  currentResponse,
   gardenerNamed,
   idBehind,
   idOf,
@@ -520,6 +526,188 @@ Given(
   }
 );
 
+/** How a worked reminder was closed; without a value, with its own work. */
+const CLOSINGS: Record<
+  string,
+  (reminder: Reminder, entry: CultivationLogEntry, author: string) => void
+> = {
+  entry: (reminder, entry) => {
+    reminder.completeBySystem(ReminderMother.RESOLVED_AT, entry);
+  },
+  entryWithoutLink: (reminder) => {
+    reminder.completeBySystem(ReminderMother.RESOLVED_AT);
+  },
+  statusAfterEntry: (reminder, entry, author) => {
+    reminder.completeBySystem(ReminderMother.RESOLVED_AT, entry);
+    reminder.reopen(author, ReminderMother.RESOLVED_AT);
+    reminder.complete(author, ReminderMother.RESOLVED_AT);
+  },
+  ownWork: (reminder, { id }, author) => {
+    reminder.completeWithWork(
+      [createCultivationLogEntryId(id)],
+      author,
+      ReminderMother.RESOLVED_AT
+    );
+  }
+};
+
+const closeWorked = (
+  closing: string,
+  reminder: Reminder,
+  entry: CultivationLogEntry,
+  author: string
+): void => {
+  const close = CLOSINGS[closing];
+  assert.isDefined(close, `Unknown way to close a reminder: ${closing}`);
+  close(reminder, entry, author);
+};
+
+type WorkedReminder = {
+  reminder: Reminder;
+  entry: CultivationLogEntry;
+};
+
+const DAYS_TO_NEXT_WATERING = 7;
+
+const idGivenTo = (world: AgroWorld, name = ''): string => {
+  const id = random.uuid();
+  world.namedIds.set(name, id);
+
+  return id;
+};
+
+const workedReminderFromRow = async (
+  world: AgroWorld,
+  owner: string,
+  type: 'watering' | 'fertilization',
+  row: Record<string, string>
+): Promise<WorkedReminder> => {
+  const { id: userId } = gardenerNamed(world, owner);
+  const { username: author } = gardenerNamed(world, row.by ?? owner);
+  const bedId = idOf(world, row.bed ?? '');
+  const { locationId } = await storedBed(bedId);
+  const day = CalendarDate.parse(row.day ?? '', 'day');
+  const at = ReminderMother.RESOLVED_AT;
+
+  const entry = CultivationLogEntryMother.of(
+    { type, scope: 'bed' },
+    {
+      id: idGivenTo(world, row.entry),
+      userId,
+      bedId,
+      ...(locationId ? { locationId: fromMongoId(locationId) } : {}),
+      date: day.toString(),
+      recordedBy: author,
+      recordedAt: at,
+      ...whenGiven(row.liters, (liters) => ({
+        details: { amountLiters: Number(liters) }
+      }))
+    }
+  );
+  const reminder = ReminderMother.pendingForBed({
+    id: idGivenTo(world, row.name),
+    userId,
+    bedId,
+    type,
+    scheduledDate: day.toString()
+  });
+  closeWorked(row.closedBy || 'ownWork', reminder, entry, author);
+  reminder.syncVersion('written');
+
+  return { reminder, entry };
+};
+
+const nextWateringFromRow = (
+  world: AgroWorld,
+  owner: string,
+  { reminder, entry }: WorkedReminder,
+  row: Record<string, string>
+): Reminder => {
+  const at = ReminderMother.RESOLVED_AT;
+  const next = reminder.followUp(
+    {
+      id: createReminderId(idGivenTo(world, row.next)),
+      target: reminder.target,
+      scheduledDate: entry.date.addDays(DAYS_TO_NEXT_WATERING)
+    },
+    at
+  );
+  if (row.nextMovedTo) {
+    const { username } = gardenerNamed(world, row.by ?? owner);
+    next.reschedule(CalendarDate.parse(row.nextMovedTo, 'day'), username, at);
+    next.syncVersion('written');
+  }
+
+  return next;
+};
+
+const storeWorked = async ({
+  reminder,
+  entry
+}: WorkedReminder): Promise<void> => {
+  await rawCollection('cultivation_log_entries').insertOne(
+    cultivationLogEntryPersistenceMapper.toMongoDocument(entry)
+  );
+  await storeReminder(reminder);
+};
+
+/**
+ * Waterings at version 1, each with its `entry` and its `next` watering a week
+ * later. `by` names who did the work. `closedBy` is `entry` when it was written
+ * by hand, `entryWithoutLink` when a previous version closed it, and
+ * `statusAfterEntry` when a person reopened it and completed it again. A person
+ * took the next one to `nextMovedTo`.
+ */
+Given(
+  'the gardener {string} has these waterings completed with their work:',
+  async function (this: AgroWorld, owner: string, table: DataTable) {
+    for (const row of table.hashes()) {
+      const worked = await workedReminderFromRow(this, owner, 'watering', row); // NOSONAR: one row after another
+      await storeWorked(worked);
+      await storeReminder(nextWateringFromRow(this, owner, worked, row));
+    }
+
+    seededReminders.set(this, await storedReminders());
+  }
+);
+
+/** `entry` names one that the steps of completed work seeded. */
+Given(
+  'the entry {string} of {string} also completed these reminders:',
+  async function (
+    this: AgroWorld,
+    entry: string,
+    owner: string,
+    table: DataTable
+  ) {
+    for (const row of table.hashes()) {
+      const reminder = reminderFromRow(this, owner, row);
+      reminder.completeBySystem(ReminderMother.RESOLVED_AT, {
+        id: idOf(this, entry),
+        recordedAt: ReminderMother.RESOLVED_AT
+      });
+      reminder.syncVersion('written');
+      await storeReminder(reminder); // NOSONAR: one row after another
+    }
+
+    seededReminders.set(this, await storedReminders());
+  }
+);
+
+/** As the waterings above, but nothing follows them. */
+Given(
+  'the gardener {string} has these feedings completed with their work:',
+  async function (this: AgroWorld, owner: string, table: DataTable) {
+    for (const row of table.hashes()) {
+      await storeWorked(
+        await workedReminderFromRow(this, owner, 'fertilization', row)
+      ); // NOSONAR: one row after another
+    }
+
+    seededReminders.set(this, await storedReminders());
+  }
+);
+
 Then(
   'the stored reminders should be unchanged since they were seeded',
   async function (this: AgroWorld) {
@@ -660,5 +848,53 @@ Then(
       body.data.map((item) => item.id),
       ids.split(',').map((id) => id.trim())
     );
+  }
+);
+
+type CompletionBody = {
+  reminder: { id: string };
+  entries: { id: string; plantInstanceIds?: string[] }[];
+  nextReminders: { id: string }[];
+};
+
+const completionOf = async (world: AgroWorld): Promise<CompletionBody> =>
+  (await currentResponse(world)).body as CompletionBody;
+
+Then(
+  'the completion should have recorded {int} entry/entries and planned {int} next reminder(s)',
+  async function (this: AgroWorld, entryCount: number, nextCount: number) {
+    const { reminder, entries, nextReminders } = await completionOf(this);
+    const entryIds = entries.map(({ id }) => id);
+    const followers = await reminders()
+      .find({ 'cause.previousReminderId': toMongoId(reminder.id) })
+      .toArray();
+
+    assert.lengthOf(entryIds, entryCount);
+    assert.lengthOf(nextReminders, nextCount);
+    assert.deepEqual(
+      (await storedReminder(reminder.id)).recordedEntryIds,
+      entryIds
+    );
+    assert.strictEqual(
+      await rawCollection('cultivation_log_entries').countDocuments({
+        _id: { $in: entryIds.map((id) => toMongoId(id)) }
+      }),
+      entryCount
+    );
+    assert.sameMembers(
+      nextReminders.map(({ id }) => id),
+      followers.map(({ _id }) => fromMongoId(_id))
+    );
+  }
+);
+
+Then(
+  'the only entry of the completion should hold the crops {string} in order',
+  async function (this: AgroWorld, crops: string) {
+    const [only, ...rest] = (await completionOf(this)).entries;
+    assert.exists(only, 'The completion recorded no entry');
+    assert.isEmpty(rest);
+
+    assert.deepEqual(only.plantInstanceIds, cropIdsOf(this, crops));
   }
 );

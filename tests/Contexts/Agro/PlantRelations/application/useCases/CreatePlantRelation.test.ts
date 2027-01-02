@@ -1,3 +1,5 @@
+import type { Mock } from 'vitest';
+
 import { CreatePlantRelation } from '../../../../../../src/Contexts/Agro/PlantRelations/application/useCases/CreatePlantRelation.js';
 import type {
   CreatePlantRelationDto,
@@ -16,7 +18,7 @@ import { PlantRelationMother } from '../../domain/mothers/PlantRelationMother.js
 describe('CreatePlantRelation', () => {
   let plantRelationRepository: PlantRelationRepositoryMock;
   let plantReadRepository: PlantReadRepositoryMock;
-  let familySummaryReader: { findById: jest.Mock };
+  let familySummaryReader: { findById: Mock };
   let useCase: CreatePlantRelation;
 
   const tomatoView = PlantReadViewMother.tomato();
@@ -59,7 +61,7 @@ describe('CreatePlantRelation', () => {
     plantReadRepository.addToStorage(basilView);
 
     familySummaryReader = {
-      findById: jest.fn((id: string) => {
+      findById: vi.fn((id: string) => {
         const families: Record<
           string,
           { id: string; name: string; slug: string }

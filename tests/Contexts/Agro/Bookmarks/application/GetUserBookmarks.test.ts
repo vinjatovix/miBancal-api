@@ -1,3 +1,5 @@
+import type { Mocked } from 'vitest';
+
 import type { EnrichedFavoritePlantItem } from '../../../../../src/Contexts/Agro/Bookmarks/application/dtos/index.js';
 import { GetUserBookmarks } from '../../../../../src/Contexts/Agro/Bookmarks/application/useCases/GetUserBookmarks.js';
 import { UserBookmarks } from '../../../../../src/Contexts/Agro/Bookmarks/domain/entities/UserBookmarks.js';
@@ -56,25 +58,25 @@ describe('GetUserBookmarks', () => {
     }) as unknown as Plant;
 
   const buildMocks = () => {
-    const userBookmarksRepository: jest.Mocked<UserBookmarksRepository> = {
-      findById: jest.fn(),
-      findByUserId: jest.fn(),
-      save: jest.fn(),
-      updateWithDiff: jest.fn()
+    const userBookmarksRepository: Mocked<UserBookmarksRepository> = {
+      findById: vi.fn(),
+      findByUserId: vi.fn(),
+      save: vi.fn(),
+      updateWithDiff: vi.fn()
     };
 
-    const plantRepository: jest.Mocked<PlantRepository> = {
-      findById: jest.fn(),
-      findByIds: jest.fn(),
-      findActiveById: jest.fn(),
-      save: jest.fn(),
-      updateWithDiff: jest.fn(),
-      findAll: jest.fn(),
-      exists: jest.fn()
+    const plantRepository: Mocked<PlantRepository> = {
+      findById: vi.fn(),
+      findByIds: vi.fn(),
+      findActiveById: vi.fn(),
+      save: vi.fn(),
+      updateWithDiff: vi.fn(),
+      findAll: vi.fn(),
+      exists: vi.fn()
     };
 
-    const familySummaryReader: jest.Mocked<FamilySummaryReader> = {
-      findSummariesByIds: jest.fn()
+    const familySummaryReader: Mocked<FamilySummaryReader> = {
+      findSummariesByIds: vi.fn()
     };
 
     return { userBookmarksRepository, plantRepository, familySummaryReader };

@@ -16,10 +16,10 @@ import {
 
 describe('UpdatePlantRelationController', () => {
   const fakeLogger: AppLogger = {
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn()
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn()
   };
 
   const user: UserSessionInfo = {
@@ -43,7 +43,7 @@ describe('UpdatePlantRelationController', () => {
       user: user.username
     });
 
-    const executeSpy = jest.fn().mockResolvedValue(relation);
+    const executeSpy = vi.fn().mockResolvedValue(relation);
     const updatePlantRelation = {
       execute: executeSpy
     } as unknown as UpdatePlantRelation;
@@ -101,7 +101,7 @@ describe('UpdatePlantRelationController', () => {
   it('forwards error to next when use case fails', async () => {
     const error = new Error('Update failure');
     const updatePlantRelation = {
-      execute: jest.fn().mockRejectedValue(error)
+      execute: vi.fn().mockRejectedValue(error)
     } as unknown as UpdatePlantRelation;
 
     const controller = new UpdatePlantRelationController({
@@ -125,7 +125,7 @@ describe('UpdatePlantRelationController', () => {
 
   it('forwards internal error to next when route has no validation step', async () => {
     const updatePlantRelation = {
-      execute: jest.fn()
+      execute: vi.fn()
     } as unknown as UpdatePlantRelation;
 
     const controller = new UpdatePlantRelationController({

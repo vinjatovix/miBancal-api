@@ -26,6 +26,9 @@ lib-cov
 
 # Coverage directory used by tools like istanbul
 coverage
+
+# Results of the parts of a split test run
+.vitest
 *.lcov
 
 # Grunt intermediate storage (https://gruntjs.com/creating-plugins#storing-task-files)

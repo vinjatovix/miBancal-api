@@ -15,9 +15,9 @@ export class BedRepositoryMock
   extends BaseMongoCrudRepositoryMock<Bed, BedPrimitives>
   implements BedRepository
 {
-  private readonly findOwnedActiveByIdMock = jest.fn();
-  private readonly findOwnedActiveByIdsMock = jest.fn();
-  private readonly findOwnedByIdsMock = jest.fn();
+  private readonly findOwnedActiveByIdMock = vi.fn();
+  private readonly findOwnedActiveByIdsMock = vi.fn();
+  private readonly findOwnedByIdsMock = vi.fn();
   public saveManyCalls: Bed[][] = [];
   public canvasStateCalls: Bed[][] = [];
   private forceConfirmVersionConflict = false;

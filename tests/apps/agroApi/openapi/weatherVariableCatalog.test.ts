@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from '@jest/globals';
+
 import { load } from 'js-yaml';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { WEATHER_VARIABLES } from '../../../../src/Contexts/Weather/shared/domain/index.js';

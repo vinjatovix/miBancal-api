@@ -32,6 +32,7 @@ import { DismissRemindersOnCropRemovedConsumer } from '../../../../../../src/Con
 import { UpdateRemindersOnWorkLoggedConsumer } from '../../../../../../src/Contexts/Agro/Reminders/application/consumers/UpdateRemindersOnWorkLoggedConsumer.js';
 import { LoggedWorkLedger } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkLedger.js';
 import { LoggedWorkReader } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkReader.js';
+import { LoggedWorkSettlement } from '../../../../../../src/Contexts/Agro/Reminders/application/services/LoggedWorkSettlement.js';
 import { NextWateringPlanner } from '../../../../../../src/Contexts/Agro/Reminders/application/services/NextWateringPlanner.js';
 import type { Reminder } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/Reminder.js';
 import { REMINDER_TYPES } from '../../../../../../src/Contexts/Agro/Reminders/domain/entities/types/ReminderType.js';
@@ -84,10 +85,10 @@ const ROUNDS = 8;
 class ForcedFailure extends Error {}
 
 const silentLogger: AppLogger = {
-  debug: jest.fn(),
-  info: jest.fn(),
-  warn: jest.fn(),
-  error: jest.fn()
+  debug: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn()
 };
 
 type Signal = { raise: () => void; raised: Promise<void> };
@@ -158,10 +159,13 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       cultivationLogEntryRepository,
       loggedWorkReader: new LoggedWorkReader(shared),
       loggedWorkLedger,
-      nextWateringPlanner: new NextWateringPlanner({
-        ...shared,
-        plantRepository,
-        loggedWorkLedger
+      loggedWorkSettlement: new LoggedWorkSettlement({
+        loggedWorkLedger,
+        nextWateringPlanner: new NextWateringPlanner({
+          ...shared,
+          plantRepository,
+          loggedWorkLedger
+        })
       })
     });
     bedDeleted = new DismissRemindersOnBedDeletedConsumer(shared);
@@ -177,7 +181,7 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
   });
 
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -285,14 +289,14 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     const read = reminderRepository.findPendingForBed.bind(reminderRepository);
     const reached = signal();
     const resumed = signal();
-    jest
-      .spyOn(reminderRepository, 'findPendingForBed')
-      .mockImplementationOnce(async (userId, bedId) => {
+    vi.spyOn(reminderRepository, 'findPendingForBed').mockImplementationOnce(
+      async (userId, bedId) => {
         const found = await read(userId, bedId);
         reached.raise();
         await resumed.raised;
         return found;
-      });
+      }
+    );
     const reaction = reactTo(entry);
 
     try {
@@ -528,9 +532,9 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
     const garden = await storedGarden();
     const reminder = await storedReminder(garden);
     const entry = await recorded(garden, { date: SATURDAY });
-    jest
-      .spyOn(reminderRepository, 'create')
-      .mockRejectedValueOnce(new ForcedFailure());
+    vi.spyOn(reminderRepository, 'create').mockRejectedValueOnce(
+      new ForcedFailure()
+    );
 
     await expect(reactTo(entry)).rejects.toBeInstanceOf(ForcedFailure);
 
@@ -712,10 +716,10 @@ describe('UpdateRemindersOnWorkLoggedConsumer on MongoDB', () => {
       const crops = await inTheSameBed(garden, 2);
       const due = await reminderOf(garden, crops);
       const entry = await recordedOn(garden, crops);
-      const noted = jest.spyOn(processedEventsRepository, 'claimAll');
-      jest
-        .spyOn(reminderRepository, 'create')
-        .mockRejectedValueOnce(new ForcedFailure());
+      const noted = vi.spyOn(processedEventsRepository, 'claimAll');
+      vi.spyOn(reminderRepository, 'create').mockRejectedValueOnce(
+        new ForcedFailure()
+      );
 
       await expect(reactTo(entry)).rejects.toBeInstanceOf(ForcedFailure);
 

@@ -42,7 +42,7 @@ describe('log and trace correlation', () => {
   });
 
   const rootLoggerOfTheApplication = (): winston.Logger => {
-    const createLogger = jest.spyOn(winston, 'createLogger');
+    const createLogger = vi.spyOn(winston, 'createLogger');
     // Below the level of the logger: it builds the root logger and writes nothing.
     buildLogger('api').debug('build the root logger');
     const root = createLogger.mock.results[0]?.value as winston.Logger;

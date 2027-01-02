@@ -9,7 +9,7 @@ import { random } from '../fixtures/index.js';
  */
 export class OneTimeTokenToolMock implements OneTimeTokenTool {
   readonly generated: Array<{ token: string; tokenHash: string }> = [];
-  readonly generate = jest.fn(() => {
+  readonly generate = vi.fn(() => {
     const token = `token-${random.uuid()}`;
     const pair = { token, tokenHash: this.hash(token) };
     this.generated.push(pair);

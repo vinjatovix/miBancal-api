@@ -22,7 +22,7 @@ import {
 import { createTestDBConfig } from '../../shared/infrastructure/persistence/mongo/testDBConfig.js';
 import { buildLateBroker } from './__fixtures__/lateBroker.js';
 
-jest.setTimeout(90_000);
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 90_000 });
 
 const CLAIMS_TTL_SECONDS = 3_024_000;
 const WAIT_TIMEOUT_MS = 20_000;

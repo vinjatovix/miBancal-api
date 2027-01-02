@@ -332,9 +332,9 @@ describe('LoggedWorkLedger', () => {
       });
 
       it('asks for a retry when another reaction claims it first', async () => {
-        jest
-          .spyOn(processedEventsRepository, 'claimAll')
-          .mockRejectedValue(new EventAlreadyClaimedException(REACTION, 'key'));
+        vi.spyOn(processedEventsRepository, 'claimAll').mockRejectedValue(
+          new EventAlreadyClaimedException(REACTION, 'key')
+        );
 
         await expect(
           ledger.noteDay(treated([cropA, cropB]))
@@ -350,9 +350,9 @@ describe('LoggedWorkLedger', () => {
     });
 
     it('asks for a retry when another reaction claims it first', async () => {
-      jest
-        .spyOn(processedEventsRepository, 'claim')
-        .mockRejectedValue(new EventAlreadyClaimedException(REACTION, 'key'));
+      vi.spyOn(processedEventsRepository, 'claim').mockRejectedValue(
+        new EventAlreadyClaimedException(REACTION, 'key')
+      );
 
       await expect(ledger.noteDay(prunedAt.bed)).rejects.toBeInstanceOf(
         DomainConcurrentModificationException
@@ -361,7 +361,7 @@ describe('LoggedWorkLedger', () => {
 
     it('lets any other failure through unchanged', async () => {
       const failure = new DomainServiceUnavailableException('No storage');
-      jest.spyOn(processedEventsRepository, 'claim').mockRejectedValue(failure);
+      vi.spyOn(processedEventsRepository, 'claim').mockRejectedValue(failure);
 
       await expect(ledger.noteDay(prunedAt.bed)).rejects.toBe(failure);
     });
